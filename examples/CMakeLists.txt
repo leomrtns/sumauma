@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.21)
+project(sumauma_example LANGUAGES C)
+find_package(sumauma CONFIG REQUIRED)
+add_executable(example api.c)
+target_link_libraries(example PRIVATE sumauma::sumauma)

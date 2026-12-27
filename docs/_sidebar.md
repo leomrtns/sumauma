@@ -1,0 +1,5 @@
+- [Build and installation](README.md)
+- [Pairwise alignment](alignment.md)
+- Development
+  - [Handover and roadmap](developer.md)
+  - [Research logbook](logbook.md)

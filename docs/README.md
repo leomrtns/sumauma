@@ -1,0 +1,57 @@
+# Build and installation
+
+Sumaúma produces global pairwise alignments. Read [Pairwise alignment](alignment.md) for the scoring rules, C interface, FASTA command and Python examples. All three interfaces use the same optimisation procedure. Only the C and Python APIs accept embedding matrices.
+
+## Native build
+
+Use a C17 compiler, CMake 3.21 or newer and a build tool such as Make or Ninja. Run the commands from the repository root. The default build includes the library, CLI and CTest tests. Git and network access are needed when CMake fetches Curupixá.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel 4
+ctest --test-dir build --output-on-failure
+cmake --install build --prefix "$PWD/build/prefix"
+build/prefix/bin/sumauma align examples/pair.faa
+```
+
+The output should contain `MKT` and `M-T` with a score of 1. For multi-configuration generators, select `--config Release` for build and install, and `-C Release` for CTest. Add `-DBUILD_SHARED_LIBS=ON` when configuring for shared libraries. Use `-DSUMAUMA_BUILD_CLI=OFF` for the core library alone.
+
+### Selecting Curupixá
+
+The library uses `curupixa::core` for status handling. The CLI also uses the FASTA reader from `curupixa::phylogenetics`. The build supports four ways to supply these targets.
+
+- By default, CMake fetches the current `origin/main` of [Curupixá](https://github.com/leomrtns/curupixa) and builds the necessary components. A later configuration may fetch a newer revision. Record `git -C build/_deps/curupixa-src rev-parse HEAD` with reproducible analyses.
+- Use `-DFETCHCONTENT_SOURCE_DIR_CURUPIXA=/absolute/path/to/curupixa` for an existing checkout. This allows offline compilation against a chosen revision.
+- Use `-DCURUPIXA_USE_SYSTEM=ON -DCMAKE_PREFIX_PATH=/path/to/prefix` for an installed CMake package. Use a separate build directory when changing the dependency source. Curupixá 0.6.0 was used for the first build.
+- A parent project can provide the targets before `add_subdirectory(sumauma)`. The CLI, Python and installation rules are off by default in this case.
+
+### Linking from C
+
+The installed package exports `sumauma::sumauma`. Build the [standalone example](../examples/api.c) against the prefix above.
+
+```sh
+cmake -S examples -B build/consumer -DCMAKE_PREFIX_PATH="$PWD/build/prefix"
+cmake --build build/consumer
+build/consumer/example
+```
+
+The [example build file](../examples/CMakeLists.txt) shows the two CMake calls that discover the library and propagate its dependency. With an external Curupixá installation, include both prefixes in `CMAKE_PREFIX_PATH`.
+
+## Python build
+
+Use CPython 3.10 or later with development headers. In a virtual environment, run `python -m pip install .` to build the extension. If Python names an unavailable compiler, set `CC` to the installed compiler, for example `CC=cc python -m pip install .`. The wheel includes a static build of the C core and the dependency licence notices. It does not install the CLI. To use a local Curupixá checkout with pip, run `python -m pip install . -Ccmake.define.FETCHCONTENT_SOURCE_DIR_CURUPIXA=/absolute/path/to/curupixa`.
+
+For development, enable the extension and its tests in the native build. CTest sets the module search path for the test process.
+
+```sh
+cmake -S . -B build -DSUMAUMA_BUILD_PYTHON=ON
+cmake --build build --parallel 4
+ctest --test-dir build --output-on-failure
+PYTHONPATH=build/python python -c 'import sumauma; print(sumauma.align("MKT", "MT"))'
+```
+
+A normal CMake prefix installation with Python enabled places the package under `lib/pythonX.Y/site-packages`, subject to the platform library directory. Use the matching interpreter and add that directory to `PYTHONPATH` if needed.
+
+## Working on the project
+
+The [handover and roadmap](developer.md) describe the current scope and next experiments. The [research logbook](logbook.md) records decisions and evidence. The manual is readable as Markdown or through Docsify. To serve it locally, run `python -m http.server --directory docs` from the repository root. Rendering the Docsify site requires access to jsDelivr.

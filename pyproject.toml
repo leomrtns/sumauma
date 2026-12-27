@@ -1,0 +1,24 @@
+[build-system]
+requires = ["scikit-build-core>=0.11"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "sumauma"
+version = "0.1.0"
+description = "Pairwise protein alignment with sequence, 3Di or residue embeddings"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+
+[project.urls]
+Repository = "https://github.com/leomrtns/sumauma"
+
+[tool.scikit-build]
+cmake.version = ">=3.21"
+wheel.packages = []
+
+[tool.scikit-build.cmake.define]
+SUMAUMA_BUILD_PYTHON = "ON"
+SUMAUMA_BUILD_CLI = "OFF"
+BUILD_TESTING = "OFF"

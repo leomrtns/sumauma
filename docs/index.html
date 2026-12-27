@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sumaúma manual</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/docsify@4.13.1/lib/themes/vue.css">
+  <style>
+    :root { --theme-color: #17665c; }
+    .markdown-section { max-width: 58rem; }
+    .markdown-section td { vertical-align: top; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <noscript>Read the <a href="README.md">Markdown manual</a>.</noscript>
+  <script>
+    window.$docsify = {
+      name: 'Sumaúma',
+      repo: 'leomrtns/sumauma',
+      loadSidebar: true,
+      auto2top: true,
+      subMaxLevel: 2,
+      markdown: function (marked, renderer) {
+        const link = renderer.link;
+        renderer.link = function (href, title, text) {
+          if (href.startsWith('../')) {
+            href = 'https://github.com/leomrtns/sumauma/blob/main/' + href.slice(3);
+          }
+          return link.call(this, href, title, text);
+        };
+        marked.setOptions({ renderer });
+        return marked;
+      }
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/docsify@4.13.1/lib/docsify.min.js"></script>
+</body>
+</html>
