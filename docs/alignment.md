@@ -1,78 +1,144 @@
 # Pairwise alignment
 
-Given two whole proteins, Sumaúma finds a global alignment under one scoring rule. Every residue appears once, in order. Each output column contains either a pair of residues or a single residue opposite a gap. Choose global alignment when the full lengths are comparable. Unrelated terminal domains can distort the result.
+Use `align` when you need the correspondence between positions. Use `score_many` when you need scores for a panel and will trace back only selected pairs. The C library, CLI and Python package use the same affine gap recurrence. See the [build guide](README.md) for installation.
 
-## Choosing a representation
+## Choosing an objective
 
-| Input besides the two protein sequences | Score for pairing positions i and j | Typical question |
+| Mode | Positions included | Typical use |
 | --- | --- | --- |
-| None | Match or mismatch of the two amino acid letters | Where would residue identity place gaps? |
-| Two strings of 3Di states | Match or mismatch of the two state letters | How would a structural alphabet change the correspondence? |
-| Two matrices of residue embeddings | Cosine of the two row vectors | Which residues have similar learned representations? |
+| `global` | All positions of both inputs | Two comparable full-length sequences |
+| `local` | The highest-scoring pair of segments | A shared domain in longer proteins |
+| `semiglobal` | All of the first sequence, with free flanks on the second | Locating a query in a longer target |
 
-3Di describes local tertiary interactions using a discrete structural alphabet. Supply one state for each residue. Record whether the states came from coordinates or from a sequence predictor such as ProstT5. Predicted states can share errors and information with the amino acid sequence. The identity score is a simple baseline. It uses neither a substitution matrix nor the Foldseek scoring function.
+Every path preserves the order of the positions in each sequence. Local alignment can identify one block shared by rearranged sequences. Finding the order and orientation of multiple blocks requires a separate analysis.
 
-The embedding matrices must share a coordinate system, normally the same model, revision, layer and preprocessing. Remove special tokens and padding before calling the library. Every row must correspond to exactly one residue in the original order. The caller retains responsibility for this correspondence and for recording provenance. The aligner checks the dimensions and numerical inputs.
+### Symbols and substitution tables
+
+By default equal letters score 2 and unequal letters score −1. All ASCII letters, including `X`, match themselves. Case is preserved on output and ignored for scoring. Supply a square table to specify a different alphabet and score each ordered pair of symbols. A symbol outside that alphabet is an error. Ambiguity and masking have no implicit scores.
+
+3Di describes local tertiary interactions using a discrete structural alphabet. Supply one state per residue to score state pairs and project the path onto amino acids. Record whether the states came from coordinates or a predictor such as ProstT5. Predictions may share information and errors with the original sequence. State identity is a baseline. To use a 3Di substitution matrix supply its alphabet and values explicitly.
+
+### Evolutionary scores
+
+The built-in `lg`, `wag`, `jtt` and `dayhoff` models use the published frequencies and exchangeabilities through [Curupixá](https://github.com/leomrtns/curupixa/blob/main/include/curupixa/sequence_models.h). Specify a positive evolutionary distance `t` in expected substitutions per residue across both branches. Under stationarity and reversibility, the probability of observing residues `i` and `j` with common ancestry is `π[i] P[i,j](t)`, where `π` gives the stationary frequencies and `P(t) = exp(tQ)` is the transition matrix for generator `Q`. Under independent sampling the probability is `π[i] π[j]`. Cancelling the first factor gives the score in natural logarithm units.
+
+```text
+s(i,j) = log P[i,j](t) − log π[j]
+```
+
+The table uses the 20 letters `ARNDCQEGHILKMFPSTWYV`. At large distances transition probabilities approach stationary frequencies and the scores tend to zero. At very small distances numerical zeros can make the logarithm undefined. Construction then fails. Gap costs are specified independently. The resulting optimum is a score conditional on the chosen distance and penalties. It provides neither an estimate of that distance nor a likelihood for a tree.
+
+### Learned representations
+
+Supply one finite nonzero vector per position. The score is the dot product of the two unit vectors minus `cosine_offset`, which defaults to zero. The library scales each row by its largest absolute coordinate before normalisation to reduce the risk of overflow or underflow. It clamps the cosine to the interval from −1 to 1 before subtracting the offset. A positive offset penalises weak matches, which can otherwise accumulate over long local alignments. Estimate an appropriate offset and gap costs on independent calibration data.
+
+Both matrices must use the same coordinate system, typically the same model revision, layer and preprocessing. Remove padding and special tokens. Check that the row order matches the residues and retain the model, tokenisation, chunking and sequence provenance. The API checks dimensions and numerical validity. It also supports unlabelled numerical sequences, for example a series of feature vectors representing genomic intervals. Keep the mapping from row indices to intervals alongside the input.
 
 ## Command line
 
-After the [native build](README.md), run the following commands from the project root.
+Run these commands from the repository root after the [native build](README.md).
 
 ```sh
 build/sumauma align examples/pair.faa
 build/sumauma align --3di examples/pair.3di.fasta examples/pair.faa > build/pair_aa.fa
 build/sumauma align --3di examples/pair.3di.fasta --emit-3di examples/pair.faa > build/pair_3di.fa
+build/sumauma align --mode local --model lg --distance 0.5 examples/pair.faa
 ```
 
-Each input file must contain exactly two nonempty FASTA records. The first word of each header is the identifier. The two identifiers must differ. Descriptions are discarded. Sequence lines may wrap but must contain only ungapped ASCII letters, with no whitespace or blank lines. Case is preserved on output and ignored for identity scoring. All letters, including `X`, match themselves. There is no special treatment of ambiguity or masking.
+`align` expects two nonempty FASTA records with distinct identifiers. The first word of each header is the identifier. Descriptions are discarded. Sequence lines may wrap and must contain only ungapped ASCII letters, with no whitespace or blank lines.
 
-The optional `--3di` file must contain the same identifiers with matching ungapped lengths. File order may differ. Output follows the amino acid file. In the [example](../examples/pair.faa), residue identity pairs `T` with `T`, giving `MKT` and `M-T`. The [state strings](../examples/pair.3di.fasta) instead pair `a` with `a` and `c` with `c`. The two redirected files contain the following rows.
+The `--3di` file must contain the same identifiers and lengths as the residue file. Order may differ. Output follows the residue file. In the [example](../examples/pair.faa), residue identity pairs `T` with `T`, giving `MKT` and `M-T`. The [state strings](../examples/pair.3di.fasta) instead pair `a` with `a` and `c` with `c`. The two redirected files contain the following rows.
 
 | Identifier | Aligned amino acids | Aligned 3Di |
 | --- | --- | --- |
 | longer | `MKT` | `acd` |
 | shorter | `MT-` | `ac-` |
 
-Two matches contribute 4 and one gap costs 3, giving 1. The CLI writes the score to standard error, separated from the word `score` by a tab. The two runs select the same path deterministically for the same inputs and settings. Use `--match`, `--mismatch`, `--gap-open` and `--gap-extend` to change the scores. Exit codes are 0 for success, 1 for input, alignment or output failures, and 2 for invalid arguments.
+Two matches contribute 4 and one gap costs 3, giving 1. Aligned FASTA goes to standard output. Standard error contains a tab-separated `score` line. Local and semi-global alignments also report `first` and `second` intervals as zero-based start and exclusive end. A local comparison with no positive score produces two empty rows and zero coordinates.
 
-The FASTA pairing convention follows the [genefam-dist OMA workflow](https://github.com/leomrtns/genefam-dist/blob/main/scripts/align_oma_hogs.py). That workflow also builds multiple alignments and guide trees. Sumaúma currently handles one pair and produces no tree.
+`score` reads a query followed by one or more targets in the same FASTA file. It writes tab-separated `query`, `target` and `score` columns in input order. It streams groups of up to 256 targets. Supply states directly as FASTA letters to screen 3Di sequences. Paired `--3di` and `--emit-3di` are specific to `align`. A later error may follow valid output. Check the exit code before using a result file. Codes 0, 1 and 2 indicate success, a processing failure and invalid arguments respectively.
+
+Both commands accept `--mode`, `--gap-open` and `--gap-extend`. Choose between `--match` and `--mismatch` for identity, `--model` with `--distance` for amino acids, or `--matrix FILE` for a custom table. For example, save the following as `build/ac.txt` and score an A/C alphabet with `build/sumauma score --matrix build/ac.txt build/ac.faa`, where `build/ac.faa` contains your query and targets.
+
+```text
+# Columns follow the header. First sequence selects the row.
+  A C
+A 3 -2
+C -1 4
+```
+
+The header lists unique letters separated by whitespace. Each letter must label exactly one complete row, in any order. Scores must be finite. A `#` starts a comment. A labelled `*` row and column, as in some published protein matrices, are checked and then discarded. Stop symbols remain invalid in the sequences.
+
+The FASTA pairing convention follows the [genefam-dist OMA workflow](https://github.com/leomrtns/genefam-dist/blob/main/scripts/align_oma_hogs.py). Its multiple alignment and guide tree stages remain separate.
 
 ## C API
 
-Include [sumauma/alignment.h](../include/sumauma/alignment.h) and link `sumauma::sumauma`. The [standalone example](../examples/api.c) and [build commands](README.md#linking-from-c) demonstrate a complete call with two synthetic embedding matrices.
+Include [sumauma/alignment.h](../include/sumauma/alignment.h) and link `sumauma::sumauma`. The [standalone example](../examples/api.c) and [build commands](README.md#linking-from-c) show a complete query, batch, selection and traceback.
 
-1. Initialise two `sumauma_sequence` values with `.residues` pointing to nonempty, NUL-terminated strings. Zero-initialise unused fields. To select 3Di scoring, set both `.three_di` strings. To select cosine scoring, set both `.embedding` views to `{values, rows, columns}`. Each view borrows a contiguous row-major array of `double` values. Mixing the two modes is invalid.
-2. Call `sumauma_scoring_default()` and adjust the returned fields, or pass `NULL` for defaults. The identity scores are `match = 2` and `mismatch = -1`. Cosine scoring ignores these two finite parameters. All modes subtract non-negative `gap_open = 3` and `gap_extend = 1` by default.
-3. Call `sumauma_align(&a, &b, &scoring, &result)`. Keep all inputs valid and unchanged until return. The library retains no input pointers. On `CRPX_OK`, `result->score` gives the optimal score and `result->length` counts columns, including gaps. The `first` and `second` strings contain aligned residues. The `first_3di` and `second_3di` strings contain the aligned states when supplied and are otherwise null.
-4. Release the entire result with `sumauma_alignment_free(result)`. Pass a fresh output pointer on each call. On failure, the function sets the supplied output to null and reports a Curupixá status. Use `crpx_status_string(status)` for a description. Invalid representations and scores return `CRPX_ERROR_INVALID_ARGUMENT`. Unsafe size or score arithmetic returns `CRPX_ERROR_OVERFLOW`. Insufficient memory returns `CRPX_ERROR_ALLOCATION`.
+1. Initialise `sumauma_sequence` values with `.residues` pointing to nonempty NUL-terminated strings. Zero-initialise unused fields. Set `.three_di` on all inputs for state scoring, or set `.embedding` to `{values, rows, columns}` for contiguous row-major matrices of doubles. All matrices need the same number of columns. For unlabelled vectors set every `.residues` pointer to `NULL`.
+2. Start with `sumauma_options_default()`. Set `.mode`, `.scoring`, `.cosine_offset` or `.matrix` as needed. For a custom table supply `(sumauma_matrix){alphabet, values, size}` with `size * size` row-major doubles. To make a protein table, call `sumauma_protein_matrix("lg", 0.5, values)` with storage for 400 doubles and use `SUMAUMA_PROTEIN_ALPHABET` and size 20. Check the returned status before use.
+3. Allocate one `sumauma_workspace` per concurrent caller with `sumauma_workspace_new(&w)`. Reuse it across input shapes and scoring modes. `sumauma_score_many(w, &query, targets, count, &options, scores)` fills one double per target. Ignore the output on failure. Pass `NULL` options for defaults. Inputs and tables are borrowed until return.
+4. Call `sumauma_align_with(w, &query, &target, &options, &result)` for a path. The original `sumauma_align(&a, &b, &scoring, &result)` remains available for global alignment with a temporary workspace and optional `sumauma_scoring_default()` settings. Each successful call returns independent storage. Free results with `sumauma_alignment_free` and release retained scratch space with `sumauma_workspace_free`.
+
+On `CRPX_OK`, `result->score` gives the optimum and `length` counts columns. The `first` and `second` strings contain aligned labels or are null for unlabelled vectors. The `first_3di` and `second_3di` strings contain aligned state rows when supplied. Each byte in `operations` consumes both inputs (`M`, including mismatches), only the first (`D`) or only the second (`I`). Start from `first_start` and `second_start`. The corresponding `first_end` and `second_end` are exclusive. All coordinates are zero-based. A path may outlive its workspace.
+
+A failed alignment sets the supplied output pointer to null. Use `crpx_status_string(status)` for diagnostics. Invalid representations and scores return `CRPX_ERROR_INVALID_ARGUMENT`. Unsafe size or score arithmetic returns `CRPX_ERROR_OVERFLOW`. Allocation failures return `CRPX_ERROR_ALLOCATION`. Protein matrix construction can also report `CRPX_ERROR_NUMERIC` for unusable probabilities or `CRPX_ERROR_UNSUPPORTED` in core-only builds.
 
 ## Python
 
-After [installing the package](README.md#python-build), use `sumauma.align` with two positional strings. The optional arguments are keyword-only.
+After [installing the package](README.md#python-build), call the same engine from Python. The binding copies matrices before releasing the interpreter lock. Native contiguous float32 and float64 buffers avoid converting each coordinate into a Python object. Nested numerical sequences work without NumPy.
 
 ```python
-from sumauma import align
+from sumauma import align, align_path, protein_matrix, score_many
 
-protein = align("MKT", "MT")
-assert protein.second == "M-T"
+assert align("MKT", "MT").second == "M-T"
+states = align("MKT", "MT", three_di=("acd", "ac"))
+assert (states.second, states.second_3di) == ("MT-", "ac-")
 
-structural = align("MKT", "MT", three_di=("acd", "ac"))
-assert (structural.second, structural.second_3di) == ("MT-", "ac-")
+fit = align_path("MT", "GGMTQ", mode="semiglobal")
+assert list(fit.pairs()) == [(0, 2), (1, 3)]
+assert (fit.second_start, fit.second_end, fit.operations) == (2, 4, "MM")
+assert score_many("MT", ["GGMTQ", "AA"], mode="local") == [4, 0]
 
-# The first two rows of x point in the same directions as the rows of y.
+# Two vectors point in the same directions. The final gap costs 0.5.
 x = [[1, 0], [0, 1], [-1, 0]]
 y = [[1, 0], [0, 1]]
 result = align("MKT", "MT", embeddings=(x, y), gap_open=0.5)
 assert (result.first, result.second, result.score) == ("MKT", "MT-", 1.5)
+assert align_path(None, None, embeddings=(x, y)).operations == "MMD"
+assert score_many(x, [y], vectors=True, gap_open=0.5) == [1.5]
+
+# Reuse the same table for a screen and a selected traceback.
+table = protein_matrix("lg", 0.5)
+scores = score_many("MKT", ["MT", "MKT"], matrix=table)
+assert scores[0] == align("MKT", "MT", matrix=table).score
 ```
 
-The return value is an immutable `Alignment` tuple with named fields `score`, `first`, `second`, `first_3di` and `second_3di`. Absent state rows are `None`. Use `match`, `mismatch`, `gap_open` and `gap_extend` for the C scoring parameters. The binding copies numeric rows into double arrays and releases the interpreter lock during alignment. Invalid values or shapes raise `ValueError`, unsuitable types may raise `TypeError`, and unsafe arithmetic or allocation failures raise `OverflowError` or `MemoryError` respectively.
+`align` returns an immutable `Alignment` tuple with `score`, `first`, `second`, `first_3di` and `second_3di`. Missing rows are `None`. `align_path` returns an `AlignmentPath` with that tuple in `.alignment`, four interval bounds and `.operations`. Its `pairs()` iterator yields matched index pairs. Changing the order of inputs changes the meaning of semi-global fitting and asymmetric scores.
+
+`score_many` accepts an iterable of targets and returns a list of scores. It converts groups of up to 1,024 strings or 16 matrices at a time. For states, pass the state strings directly. For vectors, pass matrices directly with `vectors=True`. All modes accept `gap_open` and `gap_extend`. A custom `matrix=(alphabet, rows)` overrides the identity scores `match` and `mismatch`. Vector scoring ignores identity scores and excludes custom substitution tables. `cosine_offset` applies only to vectors.
+
+Invalid values or shapes raise `ValueError`, unsuitable types may raise `TypeError`, and unsafe arithmetic or allocation failures raise `OverflowError` or `MemoryError`. Protein models are optional in native builds. Calling `protein_matrix` without them raises `NotImplementedError`.
+
+## Globin example
+
+[The example](../examples/globins.py) retrieves four aligned globins from a pinned HMMER tutorial revision. It checks SHA-256 before parsing the original Stockholm file and uses an existing verified copy offline. A missing file is downloaded from `raw.githubusercontent.com`. If necessary, download [that revision](https://raw.githubusercontent.com/EddyRivasLab/hmmer/9acd8b6758a0ca5d21db6d167e0277484341929b/tutorial/globins4.sto) separately.
+
+```sh
+python examples/globins.py build/globins4.sto
+python examples/globins.py --fasta build/globins4.sto > build/globins.faa
+build/sumauma score --model lg --distance 0.5 build/globins.faa
+```
+
+The first command removes the gaps before independently aligning each of the six pairs. It compares matched indices against those in the structural reference. Recall divides the shared count by the reference count. Precision divides it by the predicted count. Pooled ratios sum counts before division.
+
+For a check relevant to multiple sequence alignment, the script also maps each residue from A through a third protein C to B. It counts how many of those complete two-step mappings agree with the direct A to B alignment. Each unordered endpoint pair and each possible intermediate protein contribute. Gaps that prevent either step remove that observation from the denominator. A missing direct pairing counts as disagreement. High consistency need not imply accurate correspondences.
+
+To include your own embeddings, install NumPy and add `--embeddings vectors.npz`. For each identifier in the FASTA export include a numeric matrix under the identifier and the exact ungapped sequence as a Unicode scalar under the identifier followed by `_sequence`. Include scalar `model`, `revision` and `layer` entries for the entire archive. For example, the human beta globin keys are `HBB_HUMAN` and `HBB_HUMAN_sequence`. The script checks sequence identity and reports provenance to standard error. All methods use the same illustrative gap costs. See the [logbook](logbook.md) for observed results and limitations.
 
 ## Algorithm and limitations
 
-For a pair of nonzero finite vectors, the cosine is their dot product divided by the product of their Euclidean norms. Each row is scaled by its largest absolute coordinate before normalisation to reduce the risk of overflow and underflow. The resulting dot product is clamped to the interval from −1 to 1 to account for rounding. In the synthetic example the two pairs contribute one each. The final gap costs 0.5, hence the score of 1.5.
-
-Let `s(i,j)` denote the selected pair score. A run of `k` gaps costs `open + (k − 1) × extend`, including at either end. The algorithm maximises the sum of pair scores less all gap costs. Direct transitions between gaps in opposite rows are forbidden. For prefixes of lengths `i` and `j`, the three scores end in a paired column `P`, a gap in the second row `U` or a gap in the first row `L`.
+A run of `k` charged gaps costs `open + (k − 1) × extend`. Defaults are 3 and 1 respectively. Both penalties must be finite and non-negative. For prefixes of lengths `i` and `j`, the three scores end in a paired column `P`, a gap in the second row `U` or a gap in the first row `L`. Each alignment maximises the total pair score less all charged gap costs. Direct switches between opposite gaps are forbidden.
 
 ```text
 P(i,j) = max(P(i-1,j-1), U(i-1,j-1), L(i-1,j-1)) + s(i,j)
@@ -80,15 +146,22 @@ U(i,j) = max(P(i-1,j) - open, U(i-1,j) - extend)
 L(i,j) = max(P(i,j-1) - open, L(i,j-1) - extend)
 ```
 
-At the origin only `P` is finite, with value zero. On each axis only the relevant single gap run is allowed. The largest terminal score at the full input lengths gives the optimum. Ties favour a paired column, then a gap in the second row, then a gap in the first. Within a gap state, extension wins a tie. Traceback stores both gap decisions separately because an optimal run may pass through a cell in which another state scores higher.
+At the origin only `P` is finite, with value zero. Only a single gap run is possible on each axis. Global alignment charges both runs and takes the best state at the bottom right. Local alignment sets boundary costs to zero, floors `P` at zero and stops traceback at zero. It selects the first maximum positive paired endpoint in row-major order, returning an empty path when none exists.
 
-For lengths `m` and `n` the identity calculation takes `O(mn)` time. Embeddings of width `d` require `O(mnd)` time and `O((m+n)d)` space for normalised copies. The algorithm keeps one row of scores and one byte per traceback cell, including boundaries. Traceback therefore requires roughly 100 MB for two proteins of 10,000 residues each. The procedure optimises the stated objective exactly up to floating-point rounding. It returns one optimum and does not estimate alignment uncertainty.
+Semi-global alignment makes the top row free. It considers every paired endpoint in the final row and the final `U` state in the last column. This is equivalent to waiving the costs of leading and trailing gaps in the first sequence and trimming them from admissible global paths. An overhang cannot abut a gap in the opposite row. Ties favour the earliest paired endpoint.
 
-These scores have arbitrary relative scales. Tune gap penalties for the representation and validate them on independent data. A high score alone establishes neither homology nor orthology. No significance test or evolutionary correction is applied.
+Within a cell, ties favour a pair, then a gap in the second row, then a gap in the first. Within a gap state extension wins a tie. Traceback stores both gap decisions because an optimal extension can pass through a cell in which another state scores higher. Results optimise the specified objective up to floating-point rounding. Only one optimum is returned.
+
+For lengths `m` and `n`, symbol scoring takes `O(mn)` time. Vectors of width `d` take `O(mnd)` time and `O((m+n)d)` extra space for normalised values. The engine packs eight target vectors by coordinate so the compiler can evaluate independent dot products together. The query is prepared once per native batch. Score-only evaluation stores a row of scores and linear input buffers. Traceback adds one byte per cell, about 100 MB for two lengths of 10,000. A workspace retains its largest allocations until freed. One query against many targets still visits every cell for each target.
+
+Select gap costs and offsets for the representation using separate calibration data. Raw scores across objectives have different scales. A high score alone establishes neither homology nor orthology.
 
 ## References
 
 - [Needleman and Wunsch (1970)](https://doi.org/10.1016/0022-2836(70)90057-4) describe global dynamic programming for protein comparisons.
+- [Smith and Waterman (1981)](https://doi.org/10.1016/0022-2836(81)90087-5) introduce local alignment.
 - [Gotoh (1982)](https://doi.org/10.1016/0022-2836(82)90398-9) gives the affine gap recurrence. The allowed transitions and traceback conventions used here are specified above.
+- [Le and Gascuel (2008)](https://doi.org/10.1093/molbev/msn067) describe the LG model used in the worked comparison. Curupixá supplies the empirical parameters for all four [protein models](https://github.com/leomrtns/curupixa/blob/main/include/curupixa/sequence_models.h).
+- Bashford, Chothia and Lesk (1987), *Journal of Molecular Biology* 196, 199–216, provide the structural globin alignment sampled in the HMMER tutorial.
 - [Van Kempen et al. (2024)](https://doi.org/10.1038/s41587-023-01773-0) introduce the 3Di representation used by Foldseek.
 - [Heinzinger et al. (2024)](https://doi.org/10.1093/nargab/lqae150) describe prediction of structural states from sequences with ProstT5.

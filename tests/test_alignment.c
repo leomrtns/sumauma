@@ -9,8 +9,70 @@
 
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "%d: %s\n", __LINE__, #expr); return 1; } } while (0)
 
+static int check_workspace(void)
+{
+  sumauma_workspace *w = NULL;
+  CHECK(sumauma_workspace_new(&w) == CRPX_OK);
+  sumauma_options o = sumauma_options_default();
+  sumauma_sequence a = {.residues = "AC"};
+  sumauma_sequence targets[] = {{.residues = "AACAA"}, {.residues = "CA"}, {.residues = "C"}};
+  double values[] = {1, -2, -6, 3}, scores[3];
+  o.matrix = (sumauma_matrix){"CA", values, 2};
+  o.mode = SUMAUMA_SEMIGLOBAL;
+  CHECK(sumauma_score_many(w, &a, NULL, 0, &o, NULL) == CRPX_OK);
+  CHECK(sumauma_score_many(w, &a, targets, 3, &o, scores) == CRPX_OK && scores[0] == 4);
+  for (size_t i = 0; i < 3; ++i) {
+    sumauma_alignment *r;
+    CHECK(sumauma_align_with(w, &a, targets + i, &o, &r) == CRPX_OK);
+    CHECK(r->score == scores[i] && r->first_start == 0 && r->first_end == 2);
+    if (!i) CHECK(r->second_start == 1 && r->second_end == 3 && !strcmp(r->operations, "MM"));
+    sumauma_alignment_free(r);
+  }
+
+  /* Reject bad shapes and unknown letters even after warming the workspace. */
+  o.matrix.size = 1;
+  CHECK(sumauma_score_many(w, &a, targets, 3, &o, scores) == CRPX_ERROR_INVALID_ARGUMENT);
+  o.matrix = (sumauma_matrix){"AA", values, 2};
+  CHECK(sumauma_score_many(w, &a, targets, 3, &o, scores) == CRPX_ERROR_INVALID_ARGUMENT);
+  o.matrix = (sumauma_matrix){"AG", values, 2};
+  CHECK(sumauma_score_many(w, &a, targets, 3, &o, scores) == CRPX_ERROR_INVALID_ARGUMENT);
+  o = sumauma_options_default();
+  o.mode = SUMAUMA_LOCAL;
+  double x[] = {1, 0, 0, 2}, y[] = {0, -2, 2, 0, 0, 1};
+  sumauma_sequence query = {.embedding = {x, 2, 2}}, subject = {.embedding = {y, 3, 2}};
+  o.cosine_offset = 0.25;
+  sumauma_alignment *r = NULL;
+  CHECK(sumauma_align_with(w, &query, &subject, &o, &r) == CRPX_OK);
+  CHECK(!r->first && !r->second && !strcmp(r->operations, "MM"));
+  CHECK(r->score == 1.5 && r->second_start == 1 && r->second_end == 3);
+  CHECK(sumauma_score_many(w, &query, &subject, 1, &o, scores) == CRPX_OK && scores[0] == r->score);
+  CHECK(sumauma_score_many(w, &a, targets, 3, NULL, scores) == CRPX_OK);
+  sumauma_workspace_free(w);
+  CHECK(!strcmp(r->operations, "MM"));
+  sumauma_alignment_free(r);
+  return 0;
+}
+
+static int check_model(void)
+{
+  double values[400] = {0};
+  CHECK(sumauma_protein_matrix("wag", 0, values) == CRPX_ERROR_INVALID_ARGUMENT);
+  crpx_status s = sumauma_protein_matrix("lg", 0.5, values);
+  if (s == CRPX_ERROR_UNSUPPORTED) return 0;
+  CHECK(s == CRPX_OK);
+  CHECK(values[0] > 0);
+  for (int i = 0; i < 20; ++i)
+    for (int j = 0; j < 20; ++j)
+      CHECK(fabs(values[20*i+j] - values[20*j+i]) < 1e-10);
+  CHECK(sumauma_protein_matrix("lg", 1000, values) == CRPX_OK);
+  for (int k = 0; k < 400; ++k) CHECK(fabs(values[k]) < 1e-9);
+  return 0;
+}
+
 int main(void)
 {
+  CHECK(!check_workspace());
+  CHECK(!check_model());
   sumauma_sequence a = {.residues = "mKT"}, b = {.residues = "MT"};
   sumauma_alignment *r = NULL;
   CHECK(sumauma_align(&a, &b, NULL, &r) == CRPX_OK);

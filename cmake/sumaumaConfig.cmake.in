@@ -1,7 +1,7 @@
 @PACKAGE_INIT@
 include(CMakeFindDependencyMacro)
-if(NOT TARGET curupixa::core)
-  find_dependency(curupixa CONFIG COMPONENTS core)
+if(NOT TARGET curupixa::@sumauma_dependency@)
+  find_dependency(curupixa CONFIG COMPONENTS @sumauma_dependency@)
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/sumaumaTargets.cmake")
 check_required_components(sumauma)

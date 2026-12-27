@@ -32,7 +32,7 @@ Describe the purpose, assumptions, definitions, algorithm, complexity, exactness
 
 Write for downstream developers who know their subject but are new to the implementation. Start with the problem, inputs and interpretation. Explain technical terms and define the units, denominator and scope of scores. Use precise academic prose, one Markdown source line per paragraph and short headings. Preserve scientific substance when simplifying the manual.
 
-Give each concept one primary home. Keep the hierarchy shallow. Mirror the guide structure in the Docsify sidebar, linking each page once. Keep internal headings on their page. Link the actual headers and component guides from the entry points. Avoid generated header copies or extra regeneration duties. Keep practical instructions, a tested example and references together.
+Give each concept one primary home. Prefer a short, shallow tree to a graph of scattered notes. Extend the existing guide, source, example or test before creating another file or directory. Mirror the guide structure in the Docsify sidebar, linking each page once. Keep internal headings on their page. Link the actual headers and component guides from the entry points. Avoid generated header copies or extra regeneration duties. Keep practical instructions, a tested example and references together.
 
 ## Verification
 

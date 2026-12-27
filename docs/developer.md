@@ -2,17 +2,17 @@
 
 ## Current state
 
-The first implementation aligns a single pair globally in C. The [alignment guide](alignment.md) documents the supported representations, gap convention and examples. The [build guide](README.md) covers the installation modes. Read the [research logbook](logbook.md) before revisiting design decisions.
+The C engine computes global, local and semi-global paths and one-to-many scores. It operates on symbols, 3Di states and arbitrary sequences of vectors. The CPU implementation is serial. The [alignment guide](alignment.md) documents the supported representations, gap convention and examples. The [build guide](README.md) covers the installation modes. Read the [research logbook](logbook.md) before revisiting design decisions.
 
-- Start in [alignment.h](../include/sumauma/alignment.h) and [alignment.c](../src/alignment.c). The CLI uses Curupixá for FASTA input. The Python extension calls the same alignment function after converting numeric rows.
-- [Native tests](../tests/test_alignment.c) exercise the C contract. [CLI tests](../tests/cli.cmake) cover FASTA pairing and failure cases. [Python tests](../tests/test_python.py) include an exhaustive oracle for short identity alignments.
+- Start in [alignment.h](../include/sumauma/alignment.h) and [alignment.c](../src/alignment.c). Curupixá supplies FASTA input and evolutionary models. The Python extension copies arrays and releases the interpreter lock for the C computation.
+- [Native tests](../tests/test_alignment.c) exercise the C contract. [CLI tests](../tests/cli.cmake) cover FASTA pairing and failure cases. [Python tests](../tests/test_python.py) include exhaustive checks of short alignments and all three boundary conventions.
 - Keep [genefam-dist](https://github.com/leomrtns/genefam-dist) operational independently. Its existing OMA script uses paired amino acid and 3Di FASTA files, Foldseek and FoldMason. The paired examples here exercise the file convention. They do not validate a full downstream analysis.
 
 ### Next experiment
 
-Compare the three scoring rules on the same set of reference protein pairs. Select related proteins of comparable length and preserve the reference alignment separately. Record the data source and provenance of each representation. Count correctly recovered residue pairs and report both the fraction of reference pairs recovered and the fraction of predicted pairs supported. Keep gap selection separate from evaluation and report uncertainty across families.
+Run the [globin example](../examples/globins.py) with real residue embeddings. The loader has been checked with synthetic features. Select a model revision and layer, preserve the exact input sequence and remove extra tokens. Record preprocessing and any truncation. Compare matched pairs and transitive agreement with the structural reference. The four globins are useful for checking mechanics. Use held-out families to evaluate any method.
 
-A useful next implementation is a caller-supplied substitution table with explicit alphabet and unknown-state handling. This would permit amino acid and 3Di matrix baselines without an external aligner. Check licence terms before bundling any published tables. Verify both scores and traceback paths on small examples before benchmarking. The choice of gap costs for cosine scores remains open.
+Study the distribution of cosine similarities between unrelated residues. Select the cosine offset and gap penalties on independent data before comparing local alignments against evolutionary tables. Evaluate whether contextual information recovers pairs missed by those tables. Check performance with [the benchmark](../examples/benchmark.py) before changing storage or arithmetic.
 
 ## Research roadmap
 
@@ -22,15 +22,23 @@ These are proposals. Revise the order in light of evidence and record the reason
 
 Develop a reusable representation store with sequence identifiers, residue or token intervals, checksums, model revision, layer, preprocessing and origin of structural states. Compare memory-mapped arrays with portable exchange formats. Keep model execution optional and isolate Python adapters for models such as ESM, ProtT5 or [ProstT5](https://github.com/mheinzinger/ProstT5). Track length limits, chunk boundaries, padding, licensing and resource requirements. Preserve a route for importing existing representations on clusters without model runtimes.
 
-Investigate local alignment for shared domains, score-only evaluation for screening, and bounded-memory traceback for long sequences. Compare identity, substitution matrices, cosine and learned scores. Evaluate joint amino acid, structural and embedding scores against the individual sources. Account for correlated predictions. Study uncertainty in residue correspondence before extending the method to multiple sequences.
+Investigate bounded-memory traceback for long sequences. [Wavefront alignment](https://doi.org/10.1093/bioinformatics/btaa777) is a useful comparator for similar sequences with fixed edit costs. A single mismatch cost cannot express arbitrary position-dependent vector scores. Retain a dense reference for checking fast paths and state any restrictions on the objective.
+
+Explore [MAFFT’s Fourier approach](https://doi.org/10.1093/nar/gkf436) for proposing candidate offsets from low-dimensional projections of residue vectors. Cross-correlation describes an ungapped offset. Long insertions and rearranged domains can give several peaks. Measure how often proposed windows exclude the optimal local path before using them to restrict dynamic programming.
+
+Compare identity, substitution matrices, cosine and learned scores. Evaluate joint amino acid, structural and embedding scores against the individual sources. Account for correlated predictions. Study uncertainty in residue correspondence before extending the method to multiple sequences.
 
 ### Retrieval and calibration
+
+Curupixá already exposes a [rolling hash](https://github.com/leomrtns/curupixa/blob/main/include/curupixa/rolling_hash.h) over byte windows. Evaluate reduced alphabets and sampled k-mers as in [MMseqs2](https://doi.org/10.1038/nbt.3988) and [Linclust](https://doi.org/10.1038/s41467-018-04964-5) alongside discrete codes derived from learned vectors. Verify candidate hits after hashing. Measure recall and the number of exact comparisons avoided as family diversity changes. Timing a query against a thousand targets says little about the cost of constructing an all-pairs graph.
 
 Compare pooled whole-protein retrieval with local or domain-level candidates followed by residue alignment. Examine false positives among unrelated proteins matched for length, composition and architecture. Keep raw scores independently available. Validate any significance estimates on held-out families.
 
 Use appropriate reference sets from SCOPe, CATH, HOMSTRAD and BAliBASE. Separate model fitting, calibration and evaluation by family or higher-level grouping. Audit possible overlap with model pretraining. Compare retrieval, alignment accuracy, resource use and downstream tree recovery. Include external tools as optional benchmarks and record versions and parameters.
 
-### Gene families
+### Multiple alignment and gene families
+
+Use the pairwise paths to test which proposed correspondences agree around triples. For a temporary reference projection, preserve insertions and source intervals separately. Do not equate insertions merely because they follow the same reference position. Compare progressive profile alignment and partial order graphs for merging compatible blocks. Evaluate reference sensitivity and keep orientation and block order separate for genomes with rearrangements. A single monotone path cannot describe a rearrangement.
 
 Study domain-aware graphs, representative selection and refinement of candidate clusters. Test explicitly whether multidomain fusions bridge unrelated groups. Compare inferred families with independent evidence and distinguish orthology from local homology. Evaluate exports for genefam-dist and guenomu while preserving the existing workflows.
 

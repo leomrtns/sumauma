@@ -4,11 +4,76 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sumaúma manual</title>
+  <link rel="icon" href="https://cdn.jsdelivr.net/gh/leomrtns/sumauma@main/assets/logo-sumauma.round-dark-04.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/docsify@4.13.1/lib/themes/vue.css">
   <style>
-    :root { --theme-color: #17665c; }
-    .markdown-section { max-width: 58rem; }
+    /* A docs-only server and GitHub Pages both omit the repository's assets directory. */
+    :root {
+      --theme-color: #493994;
+      --ink: #271840;
+      --logo: url("https://cdn.jsdelivr.net/gh/leomrtns/sumauma@main/assets/logo-sumauma.round-dark-04.png");
+      --header: url("https://cdn.jsdelivr.net/gh/leomrtns/sumauma@main/assets/background-sumauma.header-light-01.webp");
+      --page: url("https://cdn.jsdelivr.net/gh/leomrtns/sumauma@main/assets/background-sumauma.page-light-01.webp");
+    }
+    body {
+      background: #f8f7fc var(--page) center / cover fixed;
+      color: #302e42;
+      font-size: 1rem;
+    }
+    .sidebar { background: rgb(255 255 255 / 84%); padding: 1.5rem 0 0; }
+    .sidebar .app-name-link {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: .8rem;
+      color: var(--ink);
+      font: bold 1.8rem Georgia, serif;
+    }
+    .app-name-link::before {
+      content: "";
+      width: 3.5rem;
+      height: 3.5rem;
+      background: var(--logo) center / contain no-repeat;
+    }
+    .sidebar ul li a { color: #45405b; }
+    .sidebar ul li.active > a { border-right-color: #ae1561; }
+    .content { padding-top: 0; }
+    .markdown-section {
+      --gutter: max(clamp(1.25rem, 5vw, 4rem), (100% - 53rem) / 2);
+      background-color: rgb(255 255 255 / 36%);
+      padding: 0 0 4rem;
+      max-width: none;
+      overflow-wrap: anywhere;
+    }
+    .markdown-section > :not(h1) { margin-inline: var(--gutter); }
+    .markdown-section .anchor span { color: var(--ink); }
+    .markdown-section > h1:first-child {
+      margin-bottom: 2rem;
+      padding-block: clamp(2rem, 5vw, 5rem);
+      padding-inline: var(--gutter) max(var(--gutter), 4rem);
+      background: #eeecfa var(--header) center / cover;
+      font: bold clamp(1.9rem, 3.5vw, 3.1rem)/1.1 Georgia, serif;
+    }
+    .markdown-section :is(h2, h3) { font-family: Georgia, serif; }
+    .markdown-section h2 { margin-top: 2rem; }
+    .markdown-section h3 { margin-top: 1.6rem; }
+    .markdown-section code { color: #88184d; background-color: #f1eaf3; }
+    .markdown-section pre, .markdown-section pre code { background-color: #fcfcff; }
+    .markdown-section pre { border: 1px solid #ddd8ec; border-radius: .4rem; }
+    .markdown-section pre code { color: #302857; padding-block: 1.4rem; }
+    .markdown-section table { width: auto; overflow-wrap: normal; line-height: 1.4; }
+    .markdown-section th { background: #ece9fa; color: var(--ink); }
     .markdown-section td { vertical-align: top; }
+    @media (max-width: 768px) {
+      .sidebar, .sidebar-toggle { background-color: #fcfbff; }
+      .sidebar-toggle { padding: .8rem; }
+      .github-corner svg { width: 3rem; height: 3rem; }
+      .markdown-section :is(td, th) { font-size: .9rem; padding: .4rem; }
+    }
+    @media print {
+      body, .markdown-section > h1:first-child { background: white; }
+      .markdown-section { --gutter: 0px; }
+    }
   </style>
 </head>
 <body>

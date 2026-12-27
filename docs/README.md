@@ -1,6 +1,6 @@
 # Build and installation
 
-Sumaúma produces global pairwise alignments. Read [Pairwise alignment](alignment.md) for the scoring rules, C interface, FASTA command and Python examples. All three interfaces use the same optimisation procedure. Only the C and Python APIs accept embedding matrices.
+Sumaúma aligns pairs and scores batches of symbol or vector sequences. Read [Pairwise alignment](alignment.md) for the scoring rules, C interface, FASTA command and Python examples. All three interfaces use the same optimisation procedure. Only the C and Python APIs accept embedding matrices.
 
 ## Native build
 
@@ -18,7 +18,7 @@ The output should contain `MKT` and `M-T` with a score of 1. For multi-configura
 
 ### Selecting Curupixá
 
-The library uses `curupixa::core` for status handling. The CLI also uses the FASTA reader from `curupixa::phylogenetics`. The build supports four ways to supply these targets.
+The library uses `curupixa::core` for status handling. Both the CLI and the built-in protein models need `curupixa::phylogenetics`. CLI builds always provide protein models. Without the CLI, `SUMAUMA_PROTEIN_MODELS` defaults to the value of `SUMAUMA_BUILD_PYTHON` on first configuration. Set both `-DSUMAUMA_BUILD_CLI=OFF` and `-DSUMAUMA_PROTEIN_MODELS=OFF` to use only Curupixá core while retaining custom matrices, vector scoring and optional Python support. The build supports four ways to supply these targets.
 
 - By default, CMake fetches the current `origin/main` of [Curupixá](https://github.com/leomrtns/curupixa) and builds the necessary components. A later configuration may fetch a newer revision. Record `git -C build/_deps/curupixa-src rev-parse HEAD` with reproducible analyses.
 - Use `-DFETCHCONTENT_SOURCE_DIR_CURUPIXA=/absolute/path/to/curupixa` for an existing checkout. This allows offline compilation against a chosen revision.
@@ -35,11 +35,11 @@ cmake --build build/consumer
 build/consumer/example
 ```
 
-The [example build file](../examples/CMakeLists.txt) shows the two CMake calls that discover the library and propagate its dependency. With an external Curupixá installation, include both prefixes in `CMAKE_PREFIX_PATH`.
+The program prints `MKT`, `MT-`, a score of 1.5 and the path `MMD`. The [example build file](../examples/CMakeLists.txt) shows the two CMake calls that discover the library and propagate its dependency. With an external Curupixá installation, include both prefixes in `CMAKE_PREFIX_PATH`.
 
 ## Python build
 
-Use CPython 3.10 or later with development headers. In a virtual environment, run `python -m pip install .` to build the extension. If Python names an unavailable compiler, set `CC` to the installed compiler, for example `CC=cc python -m pip install .`. The wheel includes a static build of the C core and the dependency licence notices. It does not install the CLI. To use a local Curupixá checkout with pip, run `python -m pip install . -Ccmake.define.FETCHCONTENT_SOURCE_DIR_CURUPIXA=/absolute/path/to/curupixa`.
+Use CPython 3.10 or later with development headers. In a virtual environment, run `python -m pip install .` to build the extension. If Python names an unavailable compiler, set `CC` to the installed compiler, for example `CC=cc python -m pip install .`. The wheel includes the alignment engine and protein models linked statically, with dependency licence notices. It does not install the CLI. To use a local Curupixá checkout with pip, run `python -m pip install . -Ccmake.define.FETCHCONTENT_SOURCE_DIR_CURUPIXA=/absolute/path/to/curupixa`.
 
 For development, enable the extension and its tests in the native build. CTest sets the module search path for the test process.
 
