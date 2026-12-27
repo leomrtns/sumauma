@@ -120,6 +120,23 @@ assert scores[0] == align("MKT", "MT", matrix=table).score
 
 Invalid values or shapes raise `ValueError`, unsuitable types may raise `TypeError`, and unsafe arithmetic or allocation failures raise `OverflowError` or `MemoryError`. Protein models are optional in native builds. Calling `protein_matrix` without them raises `NotImplementedError`.
 
+### Local bands and discrete alphabets
+
+Use `align_path(a, b, mode="local", band=(lag, radius))` to restrict the search. `align_codes(x, y, **options)` returns a path for two byte strings. The corresponding C calls are `sumauma_align_band` and `sumauma_align_codes`. The [feature guide](features.md) describes the coordinates, further restrictions, FFT proposals and error cases.
+
+### Projection onto a reference
+
+Use `project(reference, query, **options)` to align labelled inputs globally and extract a query row in fixed reference coordinates. Each insertion is a triple giving the number of reference residues preceding it and the half-open query interval. A boundary of zero is before the first reference position. For repeated projections keep insertions separate, since two runs at the same boundary need not be homologous. For a reference-free approach, use [progressive multiple alignment](greedy.md).
+
+```python
+from sumauma import project
+
+query = "tAGGCa"
+row, insertions = project("AC", query, gap_open=1, gap_extend=0.25)
+assert row == "AC"
+assert [(i, query[start:end]) for i, start, end in insertions] == [(0, "t"), (1, "GG"), (2, "a")]
+```
+
 ## Globin example
 
 [The example](../examples/globins.py) retrieves four aligned globins from a pinned HMMER tutorial revision. It checks SHA-256 before parsing the original Stockholm file and uses an existing verified copy offline. A missing file is downloaded from `raw.githubusercontent.com`. If necessary, download [that revision](https://raw.githubusercontent.com/EddyRivasLab/hmmer/9acd8b6758a0ca5d21db6d167e0277484341929b/tutorial/globins4.sto) separately.
@@ -130,11 +147,33 @@ python examples/globins.py --fasta build/globins4.sto > build/globins.faa
 build/sumauma score --model lg --distance 0.5 build/globins.faa
 ```
 
-The first command removes the gaps before independently aligning each of the six pairs. It compares matched indices against those in the structural reference. Recall divides the shared count by the reference count. Precision divides it by the predicted count. Pooled ratios sum counts before division.
+The first command removes the gaps before aligning all six pairs independently using identity and, when available, LG at 0.5 expected changes per residue. It also builds a [greedy multiple alignment](greedy.md) with one-hot amino acid vectors and projects its columns onto the same six pairs. The script writes the Newick merge tree to standard error. This tree describes the order of alignment decisions and has no inferred branch lengths.
 
-For a check relevant to multiple sequence alignment, the script also maps each residue from A through a third protein C to B. It counts how many of those complete two-step mappings agree with the direct A to B alignment. Each unordered endpoint pair and each possible intermediate protein contribute. Gaps that prevent either step remove that observation from the denominator. A missing direct pairing counts as disagreement. High consistency need not imply accurate correspondences.
+The tab-separated table compares matched residue indices against the structural reference. Recall divides the shared count by the reference count. Precision divides it by the predicted count and is undefined (`NA`) for an empty prediction. Pooled ratios sum counts before division.
 
-To include your own embeddings, install NumPy and add `--embeddings vectors.npz`. For each identifier in the FASTA export include a numeric matrix under the identifier and the exact ungapped sequence as a Unicode scalar under the identifier followed by `_sequence`. Include scalar `model`, `revision` and `layer` entries for the entire archive. For example, the human beta globin keys are `HBB_HUMAN` and `HBB_HUMAN_sequence`. The script checks sequence identity and reports provenance to standard error. All methods use the same illustrative gap costs. See the [logbook](logbook.md) for observed results and limitations.
+For each unordered pair A and B, the script also maps residues through each third protein C. It reports how many complete two-step mappings agree with the direct alignment. A gap preventing either step removes the observation from the denominator. A missing direct pairing counts as disagreement. All complete two-step mappings in a projected multiple alignment agree by construction. This check cannot establish biological accuracy.
+
+### Stored residue vectors
+
+Use [the optional encoders](models.md) on the exported FASTA or supply a matching [store](store.md). The following comparisons require no model runtime once the store exists.
+
+```sh
+python examples/globins.py build/globins4.sto --store build/globins.sma
+python examples/globins.py build/globins4.sto --store build/globins.sma --quantised --fft
+```
+
+The script checks each identifier and exact ungapped sequence and reports provenance to standard error. It compares independent global cosine alignments with the projections of a greedy alignment of the same vectors. A store with 3Di states also adds a state-identity comparison. Supply states for all four proteins or none.
+
+Alternatively, install NumPy and replace `--store build/globins.sma` with `--embeddings vectors.npz`. Include a matrix under each identifier and the exact ungapped sequence as a Unicode scalar under the identifier followed by `_sequence`. For example, the human beta globin keys are `HBB_HUMAN` and `HBB_HUMAN_sequence`. Include scalar `model`, `revision` and `layer` entries for the entire archive.
+
+### Local comparisons
+
+Either `--quantised` or `--fft` adds a full local cosine alignment as a control. The local comparisons subtract `--local-offset` (default 0.5) from each paired score. All methods use illustrative gap costs of 3 for opening and 1 for extension. The local results use the same full structural reference as the global ones, so short accurate segments can have low recall.
+
+- `--quantised` learns 16 centres from the four globins and aligns the corresponding codes with 1 for a match and 0 otherwise before subtracting the offset. The same data serve for fitting and evaluation for demonstration only.
+- `--fft` uses peaks of the fast Fourier transform cross-correlation to propose up to three diagonal bands of radius 12, separating peak lags by at least eight positions. The ungapped proposals use `peak_offset=0`, independently of the local penalty. Negative background scores can favour short terminal overlaps. For these globins of comparable length the example requires each proposed diagonal to overlap at least half of the shorter sequence. This assumption could exclude a shared terminal domain in other families. The best local path may lie outside the bands.
+
+For each approximation, standard error reports the score of the chosen path under the original local cosine objective alongside the unrestricted optimum. A code path can have a negative rescored value. The retained count is the number of unrestricted matched pairs also present in the approximate path, divided by the number of unrestricted pairs. Identical paths must share both starting positions and every operation. Equal scores can correspond to different paths. See the [logbook](logbook.md) for results and limitations of this single-family example.
 
 ## Algorithm and limitations
 

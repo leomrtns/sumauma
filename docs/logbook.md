@@ -50,3 +50,35 @@ Results on one Linux x86-64 cloud instance with an AMD EPYC 9V74, GCC 14.2, CPyt
 On the same identity inputs, a Python loop calling Biopython 1.89 `PairwiseAligner.score` took 132 ms and produced the same scores. The comparison includes the cost of calling Python once per pair in the loop. It does not isolate native kernel speed. Neither wavefront alignment nor a large database search was timed.
 
 The changes remove repeated case conversion in the inner loop, pack independent dot products for vectorisation and omit traceback when only scores are requested. Encoding the winning state with comparisons reduced full letter traceback from about 215 ms to 110 ms on this panel. A fresh scoring workspace needs a rolling row and input buffers. For these lengths the omitted traceback alone saves 25,921 bytes per active letter comparison. Workspaces retain their largest allocations. Longer vectors, other processors and different sequence distributions need separate measurements.
+
+## Recomputing similarities after a merge
+
+The [greedy experiment](greedy.md) uses the current global alignment score divided by the longer child length. This makes the denominator independent of traceback ties. Using descendant means in place of a consensus letter keeps conflicting observations and downweights sparse columns. Normalising those means again would erase the distinction between an invariant column and one with a single observation. Gaps contribute zero. This convention can also increase a negative dot product towards zero. Its effect on sequence-derived embeddings needs calibration.
+
+Scores between untouched nodes remain valid. The first triangle requires `n(n−1)/2` comparisons. All new parent rows together require `(n−1)(n−2)/2`. This gives `(n−1)²` score evaluations plus `n−1` winning tracebacks. A thousand sequences would still require 998,001 scores. The independent Python oracle enumerates paths and recomputes every pair at each round, averaging over cross-child leaf pairs. Tests compare the order, scores, operations and final projection, including a pair that loses priority once its old neighbour is merged.
+
+Run `python examples/globins.py build/globins4.sto`. The greedy amino acid alignment recovered **692 of 827** structural pairs (83.7% recall) among **838** predicted pairs (82.6% precision). The identity and LG baselines above were unchanged. The 1,629 complete two-step mappings agreed by construction. The merge order was `('GLB5_PETMA',('MYG_PHYCA',('HBB_HUMAN','HBA_HUMAN')));`. These observations measure one family. They establish neither statistical superiority nor the correctness of a biological tree.
+
+## FFT proposals and discrete codes
+
+Run `PYTHONPATH=build/python python examples/benchmark.py --features --biopython`. The following medians of three serial runs include Python conversion and result construction on an AMD EPYC 9V74 with GCC 14.2, CPython 3.12 and Curupixá `84d1355` in a Release build. The existing 1,024-target score sums were unchanged. Letter batch scoring took 55 ms and contiguous float32 vector batch scoring took 268 ms. These are throughput measurements for one query.
+
+For candidate retrieval the script generates 512 pairs of length 160. Each position of the second member has probability 0.2 of replacement by a uniform amino acid, which may be the original one. Sampling 32 distinct 7-mers per sequence gave 513 candidates out of 523,776 pairs and recovered 511 planted pairs in 38 ms. Reducing to six groups recovered all 512 but proposed 20,676 candidates in 60 ms. These timings exclude encoding and downstream verification. The larger candidate set matters when following up with expensive vector alignments.
+
+For local alignment the second input copies 2,048 synthetic vectors of width 128 after 71 unrelated positions, with an insertion halfway through. The cosine offset is 0.25. Three FFT proposals use a minimum overlap of 1,024 and a radius of 16. A signed sketch reduces only the proposal width. The codebook uses 64 centres fitted on the first 512 query rows in 16 ms, excluded from the times below. The code path includes encoding both inputs.
+
+| Search | 8 inserted positions | Full pairs retained | 96 inserted positions | Full pairs retained |
+| --- | ---: | ---: | ---: | ---: |
+| Full cosine | 114.2 ms | 2,048 | 104.9 ms | 2,048 |
+| FFT, width 128 | 29.6 ms | 2,048 | 26.2 ms | 1,024 |
+| FFT, width 16 | 17.3 ms | 2,048 | 18.5 ms | 1,024 |
+| FFT, width 16, bridge 128 | 19.8 ms | 2,048 | 17.5 ms | 2,048 |
+| Discrete codes | 54.8 ms | 2,048 | 53.5 ms | 2,048 |
+
+Separate bands could not span the longer insertion. Grouping peaks within 128 positions allowed the path to cross both diagonals. For the longer case, unrestricted traceback took 4,540,584 bytes and one radius-16 trace took 67,617 bytes. A bridged group spanning 96 positions needs a width of 129. These figures exclude matrices, score rows, FFT scratch and Python objects. The sequences deliberately share exact vectors. Path retention can change markedly with divergence, repeated domains and code boundaries.
+
+A second diagnostic used synthetic noisy letter features on the four real globins. Using the same offset of 0.5 for the peak ranking and local scores initially favoured small terminal overlaps. None of the six local paths survived. With an unshifted FFT sum and a minimum overlap of half the shorter length, five of six exact paths survived (44 of 48 pairs). Discrete codes retained one of six paths (19 pairs). This motivated independent offsets and an explicit minimum overlap. These are development observations on synthetic inputs. Test the settings independently on real model outputs.
+
+## Model and storage checks
+
+The [store](store.md) round-trip tests exercise identifier lookup, cross-language agreement, source sequences, optional state tracks, checksums and incomplete writes. The optional inference tests check residue mapping and special tokens. Separate CPU runs with small randomly initialised ESM and T5 networks used the Transformers implementations, intermediate and final layers, constrained decoding and the globin inputs. The pretrained checkpoints could not be fetched from this environment. No biological performance is inferred from random model weights.

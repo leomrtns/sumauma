@@ -1,6 +1,12 @@
 # Build and installation
 
-Sumaúma aligns pairs and scores batches of symbol or vector sequences. Read [Pairwise alignment](alignment.md) for the scoring rules, C interface, FASTA command and Python examples. All three interfaces use the same optimisation procedure. Only the C and Python APIs accept embedding matrices.
+Sumaúma aligns pairs and scores batches of symbol or vector sequences. Read [Pairwise alignment](alignment.md) for the scoring rules, C interface, FASTA command and Python examples. The [greedy method](greedy.md) constructs a multiple alignment and a merge tree. Both methods use the same pairwise kernel.
+
+- [FFT, quantisation and candidates](features.md) covers proposals for local paths and screening large panels.
+- [Representation stores](store.md) explains how to share precomputed embeddings and 3Di states between C, the CLI and Python.
+- [ESM-2 and ProstT5](models.md) describes optional inference. Install with `python -m pip install '.[models]'` only when generating representations.
+
+The installed headers are [alignment.h](../include/sumauma/alignment.h), [greedy.h](../include/sumauma/greedy.h), [features.h](../include/sumauma/features.h) and [store.h](../include/sumauma/store.h).
 
 ## Native build
 
@@ -18,7 +24,7 @@ The output should contain `MKT` and `M-T` with a score of 1. For multi-configura
 
 ### Selecting Curupixá
 
-The library uses `curupixa::core` for status handling. Both the CLI and the built-in protein models need `curupixa::phylogenetics`. CLI builds always provide protein models. Without the CLI, `SUMAUMA_PROTEIN_MODELS` defaults to the value of `SUMAUMA_BUILD_PYTHON` on first configuration. Set both `-DSUMAUMA_BUILD_CLI=OFF` and `-DSUMAUMA_PROTEIN_MODELS=OFF` to use only Curupixá core while retaining custom matrices, vector scoring and optional Python support. The build supports four ways to supply these targets.
+The library uses `curupixa::core` for status handling, hashing and rolling byte windows. Both the CLI and the built-in protein models need `curupixa::phylogenetics`. CLI builds always provide protein models. Without the CLI, `SUMAUMA_PROTEIN_MODELS` defaults to the value of `SUMAUMA_BUILD_PYTHON` on first configuration. Set both `-DSUMAUMA_BUILD_CLI=OFF` and `-DSUMAUMA_PROTEIN_MODELS=OFF` to use only Curupixá core while retaining custom matrices, vector scoring and optional Python support. The build supports four ways to supply these targets.
 
 - By default, CMake fetches the current `origin/main` of [Curupixá](https://github.com/leomrtns/curupixa) and builds the necessary components. A later configuration may fetch a newer revision. Record `git -C build/_deps/curupixa-src rev-parse HEAD` with reproducible analyses.
 - Use `-DFETCHCONTENT_SOURCE_DIR_CURUPIXA=/absolute/path/to/curupixa` for an existing checkout. This allows offline compilation against a chosen revision.

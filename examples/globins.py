@@ -1,10 +1,10 @@
-"""Compare independently aligned pairs with a published globin alignment.
+"""Compare independent pairs and multiple alignments with a globin reference.
 
 Run PYTHONPATH=build/python python examples/globins.py from the repository root.
 Pass a file name such as build/globins4.sto to save the verified reference on
 first use or to use an existing copy offline. Add --fasta to prepare the
 four unaligned sequences for the native sumauma score command. Supply
---embeddings FILE.npz to evaluate precomputed residue vectors as well.
+--store FILE.sma or --embeddings FILE.npz to evaluate residue vectors.
 See docs/alignment.md for the archive layout and the consistency statistic.
 
 HMMER's tutorial/globins4.sto contains four rows from the structural alignment
@@ -21,6 +21,7 @@ were chosen for illustration, so a ranking would be unwarranted.
 import argparse
 from hashlib import sha256
 from itertools import combinations
+import math
 from pathlib import Path
 import sys
 from urllib.request import urlopen
@@ -91,58 +92,175 @@ def load_vectors(path, rows):
         return vectors
 
 
-def evaluate(rows, method, vectors=None, **options):
-    from sumauma import align_path
+def load_store(path, sequences):
+    from sumauma.store import Store
 
+    with Store(path) as store:
+        print("embedding source", store.metadata, file=sys.stderr)
+        vectors, states = {}, {}
+        for name, sequence in sequences.items():
+            if name not in store:
+                raise ValueError(f"missing store record for {name}")
+            record = store[name]
+            if sequence != record.sequence:
+                raise ValueError(f"sequence mismatch for {name}")
+            vectors[name] = record.vectors
+            if record.three_di is not None:
+                states[name] = record.three_di
+        if states and states.keys() != sequences.keys():
+            raise ValueError("provide 3Di states for all four globins or none")
+        return vectors, states
+
+
+def evaluate(rows, method, correspondences):
+    """Score either pairwise paths or projections of a shared alignment."""
     def report(first, second, hits, target, observed):
+        precision = f"{hits / observed:.4f}" if observed else "NA"
         print(method, first, second, hits, target, observed,
-              f"{hits / target:.4f}", f"{hits / observed:.4f}", sep="\t")
+              f"{hits / target:.4f}", precision, sep="\t")
 
     matches = {}
     shared = predicted = expected = 0
-    for (name_a, a), (name_b, b) in combinations(rows.items(), 2):
-        target = set(reference_pairs(a, b))
-        embeddings = None if vectors is None else (vectors[name_a], vectors[name_b])
-        path = align_path(a.replace("-", ""), b.replace("-", ""), embeddings=embeddings, **options)
-        observed = set(path.pairs())
-        matches[name_a, name_b] = dict(observed)
-        matches[name_b, name_a] = {j: i for i, j in observed}
+    for a, b in combinations(rows, 2):
+        target = set(reference_pairs(rows[a], rows[b]))
+        observed = set(correspondences(a, b))
+        matches[a, b] = dict(observed)
+        matches[b, a] = {j: i for i, j in observed}
         hits = len(target & observed)
-        report(name_a, name_b, hits, len(target), len(observed))
+        report(a, b, hits, len(target), len(observed))
         shared += hits
         predicted += len(observed)
         expected += len(target)
     report("pooled", "-", shared, expected, predicted)
     supported, total = consistency(rows, matches)
-    print(f"{method} transitive agreement {supported}/{total}", file=sys.stderr)
+    agreement = f"{supported}/{total}" if total else "NA"
+    print(f"{method} transitive agreement {agreement}", file=sys.stderr)
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("path", type=Path, nargs="?", help="optional local copy of globins4.sto")
-    parser.add_argument("--embeddings", type=Path, help="optional NumPy archive of residue vectors")
-    parser.add_argument("--fasta", action="store_true", help="write unaligned FASTA instead of evaluating")
-    args = parser.parse_args()
-    if args.fasta and args.embeddings:
-        parser.error("choose either FASTA export or embedding evaluation")
-    try:
-        rows = reference(args.path)
-    except (OSError, ValueError) as error:
-        parser.error(str(error))
+def progressive(rows, method, sequences, vectors=None):
+    from sumauma import greedy
+
+    names = list(rows)
+    data = [vectors[name] for name in names] if vectors else None
+    msa = greedy([sequences[name] for name in names], embeddings=data)
+    projected = dict(zip(names, msa.rows, strict=True))
+    print(method, "merge tree", msa.newick(names), file=sys.stderr)
+    evaluate(rows, method, lambda a, b: reference_pairs(projected[a], projected[b]))
+
+
+def cosine_score(path, first, second, offset):
+    """Rescore a code alignment in the original vector space, including its gaps."""
+    def unit(vector):
+        scale = max(map(abs, vector))
+        values = [value / scale for value in vector]
+        norm = math.hypot(*values)
+        return [value / norm for value in values]
+
+    score = 0.0
+    for i, j in path.pairs():
+        score += math.fsum(a * b for a, b in zip(unit(first[i]), unit(second[j]), strict=True)) - offset
+    previous = None
+    for op in path.operations:
+        if op != "M":
+            score -= 1 if previous == op else 3
+        previous = op
+    return score
+
+
+def local_comparison(rows, sequences, vectors, args):
+    from sumauma import align_codes, align_fft, align_path, fit_codebook, quantise
+
+    offset = args.local_offset
+    full = {}
+    for a, b in combinations(rows, 2):
+        full[a, b] = align_path(sequences[a], sequences[b], mode="local", cosine_offset=offset,
+                                embeddings=(vectors[a], vectors[b]))
+    evaluate(rows, "local", lambda a, b: full[a, b].pairs())
+
+    def compare(method, approximate, score):
+        evaluate(rows, method, lambda a, b: approximate[a, b].pairs())
+        identical = 0
+        for (a, b), optimal in full.items():
+            candidate = approximate[a, b]
+            exact = set(optimal.pairs())
+            retained = len(exact.intersection(candidate.pairs()))
+            # The score can tie even if the path differs.
+            identical += (candidate.first_start == optimal.first_start and
+                          candidate.second_start == optimal.second_start and
+                          candidate.operations == optimal.operations)
+            overlap = f"{retained}/{len(exact)}" if exact else "NA"
+            print(f"{method} {a} {b} local score {score(a, b, candidate):.6g}"
+                  f" optimum {optimal.alignment.score:.6g} retained pairs {overlap}", file=sys.stderr)
+        print(f"{method} identical local paths {identical}/{len(full)}", file=sys.stderr)
+
+    if args.quantised:
+        print("Fitting and evaluating on the same four globins for demonstration only.", file=sys.stderr)
+        matrices = {name: matrix.tolist() for name, matrix in vectors.items()}
+        centres = fit_codebook([row for matrix in matrices.values() for row in matrix])
+        codes = {name: quantise(matrix, centres) for name, matrix in vectors.items()}
+        paths = {(a, b): align_codes(codes[a], codes[b], mode="local", match=1 - offset, mismatch=-offset)
+                 for a, b in full}
+        compare("quantised", paths, lambda a, b, p: cosine_score(p, matrices[a], matrices[b], offset))
+    if args.fft:
+        # For comparable whole globins, exclude short terminal overlaps.
+        # Keep the local substitution penalty out of the ungapped proposal.
+        paths = {(a, b): align_fft(sequences[a], sequences[b], embeddings=(vectors[a], vectors[b]),
+                                   cosine_offset=offset, peak_offset=0, radius=12, limit=3, separation=8,
+                                   minimum=(min(len(sequences[a]), len(sequences[b])) + 1) // 2)
+                 for a, b in full}
+        compare("fft", paths, lambda a, b, p: p.alignment.score)
+
+
+def run(args):
+    rows = reference(args.path)
+    sequences = {name: row.replace("-", "") for name, row in rows.items()}
     if args.fasta:
-        for name, row in rows.items():
-            print(f">{name}", row.replace("-", ""), sep="\n")
-        sys.exit(0)
+        for name, sequence in sequences.items():
+            print(f">{name}", sequence, sep="\n")
+        return
 
-    from sumauma import protein_matrix
+    from sumauma import align_path, protein_matrix
+
+    vectors, states = {}, {}
+    if args.store:
+        vectors, states = load_store(args.store, sequences)
+    elif args.embeddings:
+        vectors = load_vectors(args.embeddings, rows)
 
     print("method\tfirst\tsecond\tshared\treference\tpredicted\trecall\tprecision")
-    evaluate(rows, "identity")
+    evaluate(rows, "identity", lambda a, b: align_path(sequences[a], sequences[b]).pairs())
     try:
         lg = protein_matrix("lg", 0.5)
     except NotImplementedError:
         print("Skipping LG because the installed library lacks protein models.", file=sys.stderr)
     else:
-        evaluate(rows, "LG", matrix=lg)
-    if args.embeddings:
-        evaluate(rows, "cosine", vectors=load_vectors(args.embeddings, rows))
+        evaluate(rows, "LG", lambda a, b: align_path(sequences[a], sequences[b], matrix=lg).pairs())
+    progressive(rows, "greedy-aa", sequences)
+    if states:
+        evaluate(rows, "3Di", lambda a, b: align_path(sequences[a], sequences[b],
+                                                     three_di=(states[a], states[b])).pairs())
+    if vectors:
+        evaluate(rows, "cosine", lambda a, b: align_path(sequences[a], sequences[b],
+                                                        embeddings=(vectors[a], vectors[b])).pairs())
+        progressive(rows, "greedy-vectors", sequences, vectors)
+        if args.quantised or args.fft:
+            local_comparison(rows, sequences, vectors, args)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("path", type=Path, nargs="?", help="optional local copy of globins4.sto")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--embeddings", type=Path, help="NumPy archive of residue vectors")
+    source.add_argument("--store", type=Path, help="sumauma representation store with optional 3Di states")
+    source.add_argument("--fasta", action="store_true", help="write unaligned FASTA instead of evaluating")
+    parser.add_argument("--quantised", action="store_true", help="compare code alignments with full local paths")
+    parser.add_argument("--fft", action="store_true", help="compare FFT-selected bands with full local paths")
+    parser.add_argument("--local-offset", type=float, default=0.5, help="cosine offset for local comparisons")
+    args = parser.parse_args()
+    if (args.quantised or args.fft) and not (args.embeddings or args.store):
+        parser.error("local comparisons require --store or --embeddings")
+    try:
+        run(args)
+    except (OSError, ValueError, KeyError) as error:
+        parser.error(str(error))

@@ -1,5 +1,9 @@
 - [Build and installation](README.md)
 - [Pairwise alignment](alignment.md)
+- [Progressive multiple alignment](greedy.md)
+- [FFT, quantisation and candidates](features.md)
+- [Representation stores](store.md)
+- [ESM-2 and ProstT5](models.md)
 - Development
   - [Handover and roadmap](developer.md)
   - [Research logbook](logbook.md)

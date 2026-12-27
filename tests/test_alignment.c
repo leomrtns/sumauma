@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <sumauma/alignment.h>
+#include <sumauma/features.h>
 
 #include <float.h>
 #include <math.h>
@@ -69,9 +70,51 @@ static int check_model(void)
   return 0;
 }
 
+static int check_features(void)
+{
+  double x[] = {DBL_MAX, 0, 0, DBL_MIN}, y[] = {-1, 0, 1, 0, 0, 2};
+  sumauma_sequence a = {.embedding = {x, 2, 2}}, b = {.embedding = {y, 3, 2}};
+  sumauma_peak peaks[4];
+  size_t count;
+  CHECK(!sumauma_peaks(a.embedding, b.embedding, 0, 1, 1, peaks, 4, &count));
+  CHECK(count == 4 && peaks[0].lag == 1 && peaks[0].overlap == 2 && fabs(peaks[0].cosine_sum - 2) < 1e-12);
+  CHECK(sumauma_peaks(a.embedding, b.embedding, 0, 3, 1, peaks, 4, &count) == CRPX_ERROR_INVALID_ARGUMENT);
+  CHECK(sumauma_peaks(a.embedding, b.embedding, DBL_MAX, 1, 1, peaks, 4, &count) == CRPX_ERROR_OVERFLOW);
+  double centres[4], reduced[2];
+  CHECK(!sumauma_sketch(a.embedding, 1, 42, reduced) && fabs(reduced[1]) == 1);
+  CHECK(!sumauma_fit_codebook(a.embedding, 2, 10, centres));
+  uint8_t codes[3];
+  CHECK(!sumauma_quantise(b.embedding, (sumauma_embedding){centres, 2, 2}, codes));
+  CHECK(codes[1] == 0 && codes[2] == 1);
+  size_t offsets[3];
+  CHECK(!sumauma_kmers(codes, 3, 1, offsets, 3, &count) && count == 2);
+  CHECK(!sumauma_kmers(codes, 3, 4, offsets, 3, &count) && !count);
+
+  /* Switch representations in the same workspace with a compressed trace
+     followed by a full-width traceback that includes embedded zero bytes. */
+  sumauma_workspace *w = NULL;
+  sumauma_alignment *r = NULL;
+  sumauma_options o = sumauma_options_default();
+  CHECK(!sumauma_workspace_new(&w));
+  CHECK(sumauma_align_band(w, &a, &b, &o, 1, 0, &r) == CRPX_ERROR_INVALID_ARGUMENT && !r);
+  o.mode = SUMAUMA_LOCAL;
+  CHECK(!sumauma_align_band(w, &a, &b, &o, 1, 0, &r));
+  CHECK(r->score == 2 && r->second_start == 1 && !strcmp(r->operations, "MM"));
+  sumauma_alignment_free(r);
+  CHECK(sumauma_align_band(w, &a, &b, &o, PTRDIFF_MIN, 0, &r) == CRPX_ERROR_INVALID_ARGUMENT && !r);
+  CHECK(sumauma_align_band(w, &a, &b, &o, 0, SIZE_MAX, &r) == CRPX_ERROR_OVERFLOW && !r);
+  CHECK(!sumauma_align_codes(w, codes + 1, 2, codes, 3, &o, &r));
+  CHECK(r->score == 4 && !r->first && r->second_start == 1 && !strcmp(r->operations, "MM"));
+  sumauma_alignment_free(r);
+  CHECK(sumauma_align_codes(w, codes, 1, codes, SIZE_MAX, &o, &r) == CRPX_ERROR_OVERFLOW && !r);
+  sumauma_workspace_free(w);
+  return 0;
+}
+
 int main(void)
 {
   CHECK(!check_workspace());
+  CHECK(!check_features());
   CHECK(!check_model());
   sumauma_sequence a = {.residues = "mKT"}, b = {.residues = "MT"};
   sumauma_alignment *r = NULL;

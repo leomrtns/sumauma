@@ -33,4 +33,4 @@ jobs:
         if: matrix.shared == 'OFF'
         run: |
           python -m pip install . -Ccmake.define.FETCHCONTENT_SOURCE_DIR_CURUPIXA="$PWD/build/_deps/curupixa-src"
-          python -I tests/test_python.py
+          python -I -m unittest discover -s tests

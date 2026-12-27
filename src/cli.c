@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 #include <sumauma/alignment.h>
+#include <sumauma/features.h>
+#include <sumauma/greedy.h>
+#include <sumauma/store.h>
 #include <curupixa/sequence_io.h>
 
 #include <errno.h>
@@ -12,6 +15,12 @@
 static const char usage[] =
   "Usage: sumauma align [options] PAIR.faa\n"
   "       sumauma score [options] QUERY_AND_TARGETS.faa\n"
+  "       sumauma greedy [options] [--store] FAMILY\n"
+  "       sumauma peaks FAMILY.sma NAME1 NAME2\n"
+  "greedy writes aligned FASTA to stdout and a Newick merge tree to stderr.\n"
+  "  --store          Read FAMILY as an embedding store instead of FASTA\n"
+  "  --cosine-offset N  Subtract N per paired column (greedy only, default 0)\n"
+  "peaks reports up to five ungapped embedding offsets as TSV.\n"
   "align writes two aligned FASTA records to stdout and score to stderr.\n"
   "score compares the first record to each following target and writes TSV.\n"
   "  --mode MODE      global (default), local or semiglobal (fit first into second)\n"
@@ -254,6 +263,153 @@ static int score_file(const char *path, sumauma_workspace *workspace, const suma
   return status ? 1 : 0;
 }
 
+static int peaks(const char *path, const char *x, const char *y)
+{
+  sumauma_store *store = NULL;
+  sumauma_record *a = NULL, *b = NULL;
+  sumauma_peak items[5];
+  size_t count = 0;
+  crpx_status status = sumauma_store_open(path, &store);
+  if (!status) status = sumauma_store_read(store, x, &a);
+  if (!status) status = sumauma_store_read(store, y, &b);
+  if (!status) status = sumauma_peaks(a->sequence.embedding, b->sequence.embedding, 0, 1, 1, items, 5, &count);
+  if (!status && puts("lag\toverlap\tcosine_sum\tscore") < 0) status = CRPX_ERROR_IO;
+  for (size_t i = 0; !status && i < count; ++i)
+    if (printf("%td\t%zu\t%.17g\t%.17g\n", items[i].lag, items[i].overlap, items[i].cosine_sum, items[i].score) < 0)
+      status = CRPX_ERROR_IO;
+  if (fflush(stdout)) status = CRPX_ERROR_IO;
+  if (status) fprintf(stderr, "%s: %s\n", path, crpx_status_string(status));
+  sumauma_record_free(a);
+  sumauma_record_free(b);
+  sumauma_store_close(store);
+  return status ? 1 : 0;
+}
+
+static crpx_status read_family(const char *path, record **family, size_t *count)
+{
+  fasta input = {0};
+  size_t capacity = 0;
+  crpx_status status = fasta_open(&input, path);
+  while (!status) {
+    if (*count == capacity) {
+      if (capacity > SIZE_MAX / 2 / sizeof(record)) {
+        status = CRPX_ERROR_OVERFLOW;
+        break;
+      }
+      capacity = capacity ? 2 * capacity : 16;
+      record *grown = realloc(*family, capacity * sizeof(record));
+      if (!grown) {
+        status = CRPX_ERROR_ALLOCATION;
+        break;
+      }
+      *family = grown;
+    }
+    status = fasta_next(&input, *family + *count);
+    if (status == CRPX_ERROR_NOT_FOUND) {
+      status = CRPX_OK;
+      break;
+    }
+    if (status) break;
+    size_t last = (*count)++;
+    for (size_t i = 0; i < last; ++i)
+      if (!strcmp((*family)[i].name, (*family)[last].name)) status = CRPX_ERROR_PARSE;
+  }
+  crpx_status closed = fasta_close(&input);
+  return status ? status : closed;
+}
+
+/* Visit each internal node before, between and after its children. Even a
+   completely unbalanced merge tree uses bounded call stack space. */
+static crpx_status write_tree(const sumauma_greedy_result *r, const char **names)
+{
+  typedef struct { size_t id; int step; } frame;
+  frame *stack = calloc(r->count, sizeof *stack);
+  if (!stack) return CRPX_ERROR_ALLOCATION;
+  size_t depth = 1;
+  stack[0].id = 2 * r->count - 2;
+  while (depth) {
+    frame *node = &stack[depth - 1];
+    if (node->id < r->count) {
+      fputc('\'', stderr);
+      for (const char *s = names[node->id]; *s; ++s) {
+        fputc(*s, stderr);
+        if (*s == '\'') fputc(*s, stderr);
+      }
+      fputc('\'', stderr);
+      --depth;
+    } else if (node->step == 2) {
+      fputc(')', stderr);
+      --depth;
+    } else {
+      const sumauma_merge *m = &r->merges[node->id - r->count];
+      fputc(node->step ? ',' : '(', stderr);
+      stack[depth++] = (frame){node->step ? m->right : m->left, 0};
+      ++node->step;
+    }
+  }
+  free(stack);
+  fputs(";\n", stderr);
+  return fflush(stderr) || ferror(stderr) ? CRPX_ERROR_IO : CRPX_OK;
+}
+
+static int greedy(const char *path, int use_store, const sumauma_options *options)
+{
+  record *family = NULL;
+  sumauma_store *store = NULL;
+  sumauma_record **records = NULL;
+  sumauma_sequence *sequences = NULL;
+  const char **names = NULL;
+  sumauma_greedy_result *r = NULL;
+  size_t n = 0;
+  crpx_status status;
+  if (use_store) {
+    status = sumauma_store_open(path, &store);
+    if (!status) n = sumauma_store_count(store);
+  } else status = read_family(path, &family, &n);
+  if (status) goto done;
+  if (n < 2) {
+    status = CRPX_ERROR_PARSE;
+    goto done;
+  }
+  names = calloc(n, sizeof *names);
+  sequences = calloc(n, sizeof *sequences);
+  if (store) records = calloc(n, sizeof *records);
+  if (!names || !sequences || (store && !records)) {
+    status = CRPX_ERROR_ALLOCATION;
+    goto done;
+  }
+  for (size_t i = 0; i < n; ++i) {
+    if (store) {
+      names[i] = sumauma_store_name(store, i);
+      status = sumauma_store_read(store, names[i], &records[i]);
+      if (status) goto done;
+      sequences[i] = records[i]->sequence;
+    } else {
+      names[i] = family[i].name;
+      sequences[i].residues = family[i].sequence;
+    }
+  }
+  status = sumauma_greedy(sequences, n, options, &r);
+  for (size_t i = 0; !status && i < n; ++i)
+    if (printf(">%s\n%s\n", names[i], r->rows[i]) < 0) status = CRPX_ERROR_IO;
+  if (fflush(stdout)) status = CRPX_ERROR_IO;
+  if (!status) status = write_tree(r, names);
+done:
+  if (status == CRPX_ERROR_PARSE && !use_store)
+    fprintf(stderr, "%s: expected at least two FASTA records with distinct identifiers\n", path);
+  else if (status) fprintf(stderr, "%s: %s\n", path, crpx_status_string(status));
+  if (family) release(family, n);
+  if (records)
+    for (size_t i = 0; i < n; ++i) sumauma_record_free(records[i]);
+  free(family);
+  free(records);
+  free(sequences);
+  free(names);
+  sumauma_store_close(store);
+  sumauma_greedy_free(r);
+  return status ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
   const char *path = NULL, *states = NULL, *matrix = NULL, *model = NULL;
@@ -261,24 +417,31 @@ int main(int argc, char **argv)
   double distance = 0, values[26 * 26];
   char alphabet[27];
   sumauma_options p = sumauma_options_default();
+  int score = argc > 1 && !strcmp(argv[1], "score");
+  int align = argc > 1 && !strcmp(argv[1], "align");
+  int progressive = argc > 1 && !strcmp(argv[1], "greedy");
+  int offsets = argc > 1 && !strcmp(argv[1], "peaks");
+  int use_store = 0;
   if ((argc == 2 && !strcmp(argv[1], "--help")) ||
-      (argc == 3 && (!strcmp(argv[1], "align") || !strcmp(argv[1], "score")) && !strcmp(argv[2], "--help"))) {
+      (argc == 3 && (align || score || progressive || offsets) && !strcmp(argv[2], "--help"))) {
     fputs(usage, stdout);
     return 0;
   }
-  if (argc < 3) goto invalid;
-  int score = !strcmp(argv[1], "score");
-  if (!score && strcmp(argv[1], "align")) goto invalid;
+  if (offsets && argc == 5) return peaks(argv[2], argv[3], argv[4]);
+  if (argc < 3 || (!score && !align && !progressive)) goto invalid;
   for (int i = 2; i < argc; ++i) {
     const char *option = argv[i];
     if (option[0] != '-') {
       if (path) goto invalid;
       path = option;
-    } else if (!strcmp(option, "--emit-3di")) emit_states = 1;
+    } else if (progressive && !strcmp(option, "--store") && !use_store) use_store = 1;
+    else if (!strcmp(option, "--emit-3di")) emit_states = 1;
     else {
       if (++i == argc) goto invalid;
       const char *value = argv[i];
-      if (!strcmp(option, "--3di") && !states) states = value;
+      if (progressive && !strcmp(option, "--cosine-offset")) {
+        if (!number(value, &p.cosine_offset)) goto invalid;
+      } else if (!strcmp(option, "--3di") && !states) states = value;
       else if (!strcmp(option, "--mode")) {
         if (!strcmp(value, "global")) p.mode = SUMAUMA_GLOBAL;
         else if (!strcmp(value, "local")) p.mode = SUMAUMA_LOCAL;
@@ -302,6 +465,10 @@ int main(int argc, char **argv)
   if (!path || (emit_states && !states) || (score && states) || p.scoring.gap_open < 0 || p.scoring.gap_extend < 0 ||
       (custom_identity && (matrix || model)) || (model && (matrix || states || !distance)) ||
       (!model && distance)) goto invalid;
+  if (progressive) {
+    if (states || matrix || model || custom_identity || p.mode != SUMAUMA_GLOBAL) goto invalid;
+    return greedy(path, use_store, &p);
+  }
   if (matrix && !read_matrix(matrix, alphabet, values, &p.matrix)) return 1;
   if (model) {
     if (strcmp(model, "lg") && strcmp(model, "wag") && strcmp(model, "jtt") && strcmp(model, "dayhoff")) goto invalid;

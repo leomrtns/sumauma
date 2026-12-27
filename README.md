@@ -4,6 +4,8 @@
 
 Sumaúma aligns biological sequences and ordered vectors, including residue embeddings from protein language models. Use the same C engine to compare amino acids, 3Di structural states and learned representations. Python can pass numerical arrays directly. Precomputed inputs need no model runtime or external aligner.
 
+An experimental [greedy multiple alignment](docs/greedy.md) builds a rooted merge tree while aligning a family. Each new parent is compared with all surviving profiles. The method can retain differently sized ancestral profiles and propagates gaps back to the leaves. The tree records merge order, without estimates of branch lengths or biological rooting.
+
 Choose global alignment for whole sequences, local alignment for shared regions or semi-global alignment to fit the first sequence into the second. Score a query against many targets and recover full paths only for selected pairs.
 
 ## Try the example
@@ -27,13 +29,29 @@ The [globin example](examples/globins.py) downloads four sequences from a publis
 ```sh
 python3 examples/globins.py --fasta build/globins4.sto > build/globins.faa
 build/sumauma score --model lg --distance 0.5 build/globins.faa
+build/sumauma greedy build/globins.faa > build/aligned.faa 2> build/tree.nwk
 ```
 
 With the Python package installed, run `python3 examples/globins.py build/globins4.sto` to evaluate all six pairs. The [worked example](docs/alignment.md#globin-example) also accepts precomputed embeddings and checks whether residue correspondences agree through a third sequence.
 
+## Work with residue embeddings
+
+The optional [ESM-2 and ProstT5 adapters](docs/models.md) write an [indexed store](docs/store.md). The first run needs access to the checkpoint. ProstT5 can also predict 3Di states. For precomputed inputs, install the base package and skip inference.
+
+```sh
+python3 -m pip install '.[models]'
+python3 -m sumauma.models build/globins.faa build/globins.sma --model esm2-8m
+build/sumauma peaks build/globins.sma HBB_HUMAN HBA_HUMAN
+build/sumauma greedy --store build/globins.sma > build/vector-aligned.faa 2> build/vector-tree.nwk
+python3 examples/globins.py build/globins4.sto --store build/globins.sma --fft --quantised
+```
+
+The example compares [FFT-selected bands and discrete codes](docs/features.md) with full local alignment. It reports how many aligned pairs each approximation retains. Both can miss correspondences. Use the unrestricted engine to verify conclusions.
+
 ## Interfaces
 
-- The [C API](include/sumauma/alignment.h) uses Curupixá for diagnostics and optional evolutionary models. The [C example](examples/api.c) reuses a workspace to screen vectors and align the best candidate.
+- The [pairwise C API](include/sumauma/alignment.h) uses Curupixá for diagnostics and optional evolutionary models. The [C example](examples/api.c) reuses a workspace to screen vectors and align the best candidate.
+- The other C headers cover [multiple alignment](include/sumauma/greedy.h), [FFT, quantisation and k-mers](include/sumauma/features.h) and [representation stores](include/sumauma/store.h).
 - The [FASTA command](docs/alignment.md#command-line) adds `curupixa::phylogenetics` for sequence input.
 - The [Python package](docs/alignment.md#python) builds the C library and a CPython extension with `python -m pip install .`.
 

@@ -3,6 +3,7 @@
 #define SUMAUMA_ALIGNMENT_H
 
 #include <stddef.h>
+#include <stdint.h>
 #include <curupixa/status.h>
 
 #ifdef __cplusplus
@@ -90,6 +91,20 @@ void sumauma_workspace_free(sumauma_workspace *workspace);
 crpx_status sumauma_align_with(sumauma_workspace *workspace, const sumauma_sequence *first,
                                const sumauma_sequence *second, const sumauma_options *options,
                                sumauma_alignment **out);
+
+/* Local alignment restricted to cells with |(j-i)-lag| <= radius. The
+   centre diagonal must intersect the input. Requires explicit LOCAL options.
+   Exact within the band only. Ownership and errors as for align_with. */
+crpx_status sumauma_align_band(sumauma_workspace *workspace, const sumauma_sequence *first,
+                               const sumauma_sequence *second, const sumauma_options *options,
+                               ptrdiff_t lag, size_t radius, sumauma_alignment **out);
+
+/* Align two nonempty byte arrays by exact code equality in any mode. All
+   256 values including zero are data. Supply no matrix or cosine offset.
+   Returns a path and spans with NULL residue rows, as for unlabelled vectors. */
+crpx_status sumauma_align_codes(sumauma_workspace *workspace, const uint8_t *first, size_t m,
+                                const uint8_t *second, size_t n, const sumauma_options *options,
+                                sumauma_alignment **out);
 
 /* Score query against count targets in order, without traceback. All arrays
    are borrowed. Supply at least count doubles, disjoint from inputs. Ignore
