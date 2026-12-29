@@ -25,7 +25,7 @@ The output should contain `MKT` and `M-T` with a score of 1. For multi-configura
 
 ### Selecting Curupixá
 
-The library uses `curupixa::core` for status handling, hashing and rolling byte windows. Both the CLI and the built-in protein models need `curupixa::phylogenetics`. CLI builds always provide protein models. Without the CLI, `SUMAUMA_PROTEIN_MODELS` defaults to the value of `SUMAUMA_BUILD_PYTHON` on first configuration. Set both `-DSUMAUMA_BUILD_CLI=OFF` and `-DSUMAUMA_PROTEIN_MODELS=OFF` to use only Curupixá core while retaining custom matrices, vector scoring and optional Python support. The build supports four ways to supply these targets.
+The library uses `curupixa::core` for status handling, hashing and rolling byte windows. Both the CLI and the built-in protein models need `curupixa::phylogenetics`. CLI builds always provide protein models. Without the CLI, `SUMAUMA_PROTEIN_MODELS` defaults to the value of `SUMAUMA_BUILD_PYTHON` on first configuration. Set both `-DSUMAUMA_BUILD_CLI=OFF` and `-DSUMAUMA_PROTEIN_MODELS=OFF` to use only Curupixá core while retaining custom matrices, vector scoring and optional Python support. This core-only configuration omits the simulator and built-in substitution models. The build supports four ways to supply these targets.
 
 - By default, CMake fetches the exact tested [Curupixá](https://github.com/leomrtns/curupixa) revision recorded in `SUMAUMA_CURUPIXA_REF` in the root CMake file. To evaluate upstream main, configure a separate build with `-DSUMAUMA_CURUPIXA_REF=origin/main`. An existing build cache keeps its selected revision. Record `git -C build/_deps/curupixa-src rev-parse HEAD` with experiments. The reference option affects FetchContent only. Source overrides, installed packages and parent-provided targets retain their own revision choices.
 - Use `-DFETCHCONTENT_SOURCE_DIR_CURUPIXA=/absolute/path/to/curupixa` for an existing checkout. This allows offline compilation against a chosen revision.
@@ -46,7 +46,7 @@ The program prints `MKT`, `MT-`, a score of 1.5 and the path `MMD`. The [example
 
 ## Python build
 
-Use CPython 3.10 or later with development headers. In a virtual environment, run `python -m pip install .` to build the extension. If Python names an unavailable compiler, set `CC` to the installed compiler, for example `CC=cc python -m pip install .`. The wheel includes the alignment engine and protein models linked statically, with dependency licence notices. It does not install the CLI. To use a local Curupixá checkout with pip, run `python -m pip install . -Ccmake.define.FETCHCONTENT_SOURCE_DIR_CURUPIXA=/absolute/path/to/curupixa`.
+Use CPython 3.10 or later with development headers. In a virtual environment, run `python -m pip install .` to build the extension. If Python names an unavailable compiler, set `CC` to the installed compiler, for example `CC=cc python -m pip install .`. The wheel includes the alignment engine, protein models and experimental [sequence simulator](simulation.md), with native dependencies linked statically and their licence notices included. It does not install the CLI. To use a local Curupixá checkout with pip, run `python -m pip install . -Ccmake.define.FETCHCONTENT_SOURCE_DIR_CURUPIXA=/absolute/path/to/curupixa`.
 
 For development, enable the extension and its tests in the native build. CTest sets the module search path for the test process.
 

@@ -60,6 +60,8 @@ python3 -m pip install '.[raman]'
 PYTHONPATH=build/python python3 examples/raman.py build/raman --download
 ```
 
+An experimental [sequence simulator](docs/simulation.md) uses supplied branch lengths, continuous-time substitutions and block indels. It preserves ancestral sequences, generating alignments and event histories, with a separate missing-data mask. Finite-state configurations were compared with INDELible across 12,000 families.
+
 ## Interfaces
 
 - The [pairwise C API](include/sumauma/alignment.h) uses Curupixá for diagnostics and optional evolutionary models. The [C example](examples/api.c) reuses a workspace to screen vectors and align the best candidate.

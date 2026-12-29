@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "sumauma"
-version = "0.4.0"
+version = "0.5.0"
 description = "Evolutionary genomics signal processing using learned representations"
 readme = "README.md"
 requires-python = ">=3.10"

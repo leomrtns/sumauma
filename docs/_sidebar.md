@@ -5,6 +5,7 @@
 - [Representation stores](store.md)
 - [Protein models and Raman](models.md)
 - [Probabilistic inference](inference.md)
+- [Sequence simulation](simulation.md)
 - Development
   - [Handover and roadmap](developer.md)
   - [Research logbook](logbook.md)

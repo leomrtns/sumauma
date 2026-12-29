@@ -400,8 +400,11 @@ static PyObject *protein_matrix(PyObject *self, PyObject *args)
 #include "_inference.c"
 #include "_context.c"
 #include "_profiles.c"
+#include "_simulation.c"
 
 static PyMethodDef methods[] = {
+  {"simulation_model", simulation_model, METH_VARARGS, "Export a finite-state generator."},
+  {"simulation_tree", simulation_tree, METH_VARARGS, "Read a rooted simulation tree with lengths."},
   {"newick_leaves", newick_leaves, METH_VARARGS, "Read Newick leaf labels."},
   {"protein_emissions", protein_emissions, METH_VARARGS, "Protein emissions at fixed distance."},
   {"superpose_profiles", superpose_profiles, METH_VARARGS, "Superpose aligned coordinate profiles."},
