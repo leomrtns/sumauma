@@ -32,6 +32,8 @@ Keep residue identifiers, order, coordinates and gap placement consistent across
 
 Distinguish heuristics, bounds and exact results. Keep scoring, optimisation and statistical significance independently callable. Distinguish candidate similarity, evidence for homology, inferred family membership and orthology. For evolutionary work, honour biological rootedness, branch-length units and availability, and multifurcations. Never silently invent lengths or resolve polytomies.
 
+For biological DNA analyses, use HKY as the intended default substitution model, with explicit transition/transversion and base-frequency parameters. Do not silently fall back to JC69 when HKY is unavailable. Keep JC69 for explicitly labelled analytical tests and controlled benchmarks. Preserve frozen benchmark configurations and distinguish them from recommended biological defaults.
+
 ## Documentation and comments
 
 Comment code for the maintainer returning years later. Explain each function’s purpose, assumptions and result near its definition. For non-obvious calls, name what the arguments represent, their units, coordinate conventions, ownership and any special values. Explain what each substantive loop accumulates or preserves, why the traversal order matters and why a simpler approach would change correctness, numerical behaviour or cost. For example, explain that a gap counts in the profile denominator to preserve occupancy. Avoid narrating syntax or restating a loop counter. Update comments with the code.

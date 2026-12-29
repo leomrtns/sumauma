@@ -10,6 +10,8 @@ This simulator supports 1–256 distinct finite states. DNA, amino acids, 3Di co
 
 Every non-root Newick edge must have a finite nonnegative branch length. Zero lengths and multifurcations are allowed. The caller declares rooted context by using this API, and an explicit `[&U]` annotation is rejected. A root stem is allowed only if zero. Tip labels must be unique and nonempty. No branch lengths or resolutions are invented.
 
+HKY is the intended default for biological DNA simulation. The current implementation still maps the CLI `dna` option and the omitted API model to equal-rate JC69. Exposing and validating Curupixá HKY, with explicit base frequencies and transition/transversion parameter, is the next DNA-model task. JC69 examples and recorded comparisons are controlled validation cases, without a recommendation to use JC69 for biological analyses.
+
 ## Generate a family
 
 Build with `-DSUMAUMA_BUILD_PYTHON=ON` or install the Python package as described in the [build guide](README.md).

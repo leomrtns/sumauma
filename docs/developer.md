@@ -50,6 +50,8 @@ Bookmark breakpoint inference along homologous source intervals. Compare quartet
 
 The finite-state simulation slice is complete for homogeneous generators and finite block-length laws. The [guide](simulation.md) defines branch units, boundary deletion rates, truth and observation masks. Continuous-vector models remain unimplemented. Add Brownian or Ornstein–Uhlenbeck evolution as a separate slice with analytical moment tests, without assuming that relabelling DNA states validates continuous embeddings. Broader benchmarks should include deeper trees, heterogeneous models, long blocks and correlated missing data. Keep each extension independently testable.
 
+The next DNA-model change should expose Curupixá HKY through the simulator, make it the biological DNA default and record the transition/transversion parameter, base frequencies and rate normalisation. Validate unequal frequencies and transition bias against analytical or independent reference results, including INDELible. The current simulator DNA default is still equal-rate JC69 and must be migrated explicitly. Keep existing JC69 experiments frozen and labelled as controlled validation cases. Never silently substitute JC69 for unavailable HKY.
+
 ## Development guidance
 
 The accepted rules live in [AGENTS.md](../AGENTS.md). Production C and optional experimental Python are both available, with no requirement to implement a method in both languages. Documentation uses a shallow tree. Code can use a balanced acyclic dependency graph organised around coherent responsibilities. Broad objectives can be grouped into sections, including groups of four and five, while individual changes remain reviewable. The original wording and proposals remain in Git history.
