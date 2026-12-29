@@ -15,8 +15,9 @@ _STATES = "acdefghiklmnpqrstvwy"
 _PREFIX = "<AA2fold>"
 
 
-def read_fasta(path):
-    """Yield unique identifiers and original ungapped ASCII sequences in file order."""
+def read_fasta(path, *, aligned=False):
+    """Yield unique identifiers and ASCII rows in file order. Allow hyphens only with aligned=True."""
+    pattern = re.compile("[A-Za-z-]+" if aligned else "[A-Za-z]+")
     seen = set()
     name = None
     pieces = []
@@ -34,8 +35,8 @@ def read_fasta(path):
                 name = fields[0]
                 seen.add(name)
                 pieces.clear()
-            elif not name or not line.isascii() or not line.isalpha():
-                raise ValueError(f"expected FASTA headers and ungapped ASCII letters at line {number}")
+            elif not name or not pattern.fullmatch(line):
+                raise ValueError(f"invalid FASTA sequence at line {number}")
             else:
                 pieces.append(line)
     if not pieces:

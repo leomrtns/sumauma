@@ -1,9 +1,10 @@
 - [Build and installation](README.md)
 - [Pairwise alignment](alignment.md)
 - [Progressive multiple alignment](greedy.md)
-- [FFT, quantisation and candidates](features.md)
+- [Local context and FFT](features.md)
 - [Representation stores](store.md)
-- [ESM-2 and ProstT5](models.md)
+- [Protein models and Raman](models.md)
+- [Probabilistic inference](inference.md)
 - Development
   - [Handover and roadmap](developer.md)
   - [Research logbook](logbook.md)

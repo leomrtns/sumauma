@@ -43,7 +43,7 @@ static int check_indels(void)
   CHECK(r->merges[1].score == 1.5 / 4 && !strcmp(r->merges[1].operations, "MIMI"));
   sumauma_greedy_free(r);
 
-  /* The auxiliary axis must preserve the half-occupied D's weight. */
+  /* The raw dot product must preserve the half-occupied D's weight. */
   sumauma_sequence partial[] = {LETTERS("ABCD"), LETTERS("ABC"), LETTERS("XXXD")};
   CHECK(sumauma_greedy(partial, 3, &o, &r) == CRPX_OK);
   CHECK(!strcmp(r->rows[1], "ABC-") && !strcmp(r->merges[0].operations, "MMMD"));
@@ -88,11 +88,93 @@ static int check_vectors(void)
   return 0;
 }
 
+/* Hand-compute state frequencies, occupancy and variance. The original
+   residues label the output even though the structural states determine it. */
+static int check_profiles(void)
+{
+  const sumauma_sequence inputs[] = {{.residues = "aa", .three_di = "AC"},
+                                     {.residues = "bbb", .three_di = "ATC"},
+                                     {.residues = "CCC", .three_di = "GTC"}};
+  sumauma_profile_options o;
+  sumauma_profile_options_init(&o);
+  sumauma_guide_pair guide[] = {{0, 1}, {3, 2}};
+  o.guide = guide;
+  o.guide_count = 2;
+  o.alignment.scoring.gap_open = o.alignment.scoring.gap_extend = 0.25;
+  sumauma_greedy_result *r = NULL;
+  CHECK(sumauma_align_profiles(inputs, 3, &o, &r) == CRPX_OK);
+  CHECK(!strcmp(r->rows[0], "a-a") && !strcmp(r->rows[1], "bbb"));
+  const sumauma_profile *root = r->profiles + 1;
+  CHECK(root->rows == 3 && root->columns == 26 && root->values[0] == 2.0 / 3);
+  CHECK(root->occupancy[0] == 1 && root->occupancy[1] == 2.0 / 3);
+  CHECK(fabs(root->variance[0] - 4.0 / 9) < 1e-14 && root->variance[1] == 0);
+  CHECK(r->objective_before == 4.5 && r->objective_before == r->objective_after);
+  CHECK(!r->proposed && !r->accepted);
+  sumauma_greedy_free(r);
+
+  o.keep_profiles = 0;
+  o.uncertainty = 2;
+  CHECK(sumauma_align_profiles(inputs, 3, &o, &r) == CRPX_OK);
+  CHECK(!r->profiles && fabs(r->merges[1].score - (1 + 0.5 / sqrt(2)) / 3) < 1e-14);
+  sumauma_greedy_free(r);
+  guide[1].left = 1;
+  CHECK(sumauma_align_profiles(inputs, 3, &o, &r) == CRPX_ERROR_INVALID_ARGUMENT && !r);
+  guide[1].left = 4;
+  CHECK(sumauma_align_profiles(inputs, 3, &o, &r) == CRPX_ERROR_INVALID_ARGUMENT && !r);
+  guide[1].left = 2;
+  CHECK(sumauma_align_profiles(inputs, 3, &o, &r) == CRPX_ERROR_INVALID_ARGUMENT && !r);
+  o.guide_count = 1;
+  CHECK(sumauma_align_profiles(inputs, 3, &o, &r) == CRPX_ERROR_INVALID_ARGUMENT && !r);
+  o.guide = NULL;
+  o.guide_count = 0;
+  o.uncertainty = NAN;
+  CHECK(sumauma_align_profiles(inputs, 3, &o, &r) == CRPX_ERROR_INVALID_ARGUMENT && !r);
+  o.uncertainty = 0;
+  o.average_linkage = 1;
+  o.refinement_rounds = 2;
+  CHECK(sumauma_align_profiles(inputs, 3, &o, &r) == CRPX_OK);
+  CHECK(r->objective_before <= r->objective_after && r->proposed >= 2);
+  sumauma_greedy_free(r);
+  return 0;
+}
+
+/* Three matched non-collinear points suffice. Position 1 in the right child
+   has no match and should keep its transformed height above the plane. */
+static int check_coordinates(void)
+{
+  double a[] = {0,0,0, 1,0,0, 0,2,0};
+  double b[] = {5,3,2, 5,3,3, 5,4,2, 3,3,2};
+  sumauma_embedding xyz[] = {{a, 3, 3}, {b, 4, 3}};
+  sumauma_merge merge = {0, 1, 0, "MIMM"};
+  sumauma_coordinate_result *r = NULL;
+  CHECK(sumauma_superpose_profiles(&merge, xyz, 2, &r) == CRPX_OK);
+  CHECK(r->count == 1 && r->profiles[0].rows == 4 && r->profiles[0].columns == 3);
+  CHECK(r->profiles[0].occupancy[1] == 0.5 && fabs(r->profiles[0].values[5] - 1) < 1e-12);
+  for (size_t i = 0; i < 4; ++i) CHECK(r->profiles[0].variance[i] < 1e-20);
+  sumauma_coordinates_free(r);
+
+  merge.operations = "MIM";
+  CHECK(sumauma_superpose_profiles(&merge, xyz, 2, &r) == CRPX_ERROR_INVALID_ARGUMENT && !r);
+  merge.operations = "MIMMD";
+  CHECK(sumauma_superpose_profiles(&merge, xyz, 2, &r) == CRPX_ERROR_INVALID_ARGUMENT && !r);
+  merge.operations = "MIMX";
+  CHECK(sumauma_superpose_profiles(&merge, xyz, 2, &r) == CRPX_ERROR_INVALID_ARGUMENT && !r);
+  merge.operations = "MIMM";
+  a[7] = 0;
+  CHECK(sumauma_superpose_profiles(&merge, xyz, 2, &r) == CRPX_ERROR_RANK && !r);
+  a[7] = NAN;
+  CHECK(sumauma_superpose_profiles(&merge, xyz, 2, &r) == CRPX_ERROR_INVALID_ARGUMENT && !r);
+  sumauma_coordinates_free(NULL);
+  return 0;
+}
+
 int main(void)
 {
   CHECK(!check_refresh());
   CHECK(!check_indels());
   CHECK(!check_vectors());
+  CHECK(!check_profiles());
+  CHECK(!check_coordinates());
   sumauma_sequence same[9];
   for (size_t i = 0; i < 9; ++i) same[i] = (sumauma_sequence)LETTERS("a");
   sumauma_greedy_result *r;

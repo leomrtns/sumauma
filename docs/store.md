@@ -31,6 +31,73 @@ assert result.second == "MT-" and result.score == 1.5
 
 `Store(path)` verifies the header and index on opening. Iteration yields names in write order. Missing names raise `KeyError`. Each lookup checks the selected record and returns `Record(sequence, vectors, three_di)`. Corrupt or inconsistent data raise `ValueError`. The vectors are read-only two-dimensional float32 memory views, backed directly by the file on little-endian systems. Closing the store prevents new reads. Existing views keep the mapping alive. Never truncate or modify an open store in place. Use `write_fasta(stream, three_di=True)` to export a complete set of states. This raises `ValueError` if any record lacks states.
 
+## Paired structure files
+
+Use [sumauma.io](../python/sumauma/io.py) for structural alphabets without vectors. All readers work offline. To export an existing store, call `store.write_fasta(aa)` and `store.write_fasta(ss, three_di=True)` on two open text streams. Keep the provenance of the states with the files. Use separate sets for states obtained from coordinates and those predicted from a sequence.
+
+```python
+from sumauma.io import read_paired
+
+rows = read_paired("examples/pair.faa", "examples/pair.3di.fasta")
+assert rows["longer"].sequence == "MKT"
+assert rows["longer"].three_di == "acd"
+```
+
+`read_paired(amino_acids, three_di, aligned=False)` matches the first word of each FASTA header by exact, unique identifier. It returns a dictionary of `Tracks(sequence, three_di)` in amino acid file order. Residues are ASCII letters. 3Di admits the 20 standard letters ACDEFGHIKLMNPQRSTVWY and X for unknown, in either case. Case is retained. There is no implicit scoring rule for X. Both tracks must contain the same number of residues in the same coordinate system. With `aligned=True` they must have identical hyphen masks, all rows must have equal widths and no row or column can be empty. These checks cannot detect biologically incorrect labelling. Preserve and compare the ungapped inputs.
+
+### Foldseek and FoldMason
+
+Install [Foldseek](https://github.com/steineggerlab/foldseek) and [FoldMason](https://github.com/steineggerlab/foldmason) on the executable search path for local conversions. The wrappers run external commands with one CPU thread and require a new output directory per step. They never download a model or database. For a small example place the [three Foldseek example domains](https://github.com/steineggerlab/foldseek/tree/1eb9f2fc3973b439daf66d7dc9ededfbcebf62b3/example) `d1asha_`, `d1b0ba_` and `d1cg5a_` in `build/structures`. Check the source terms before using or redistributing these inputs.
+
+```sh
+python -m sumauma.io tracks build/structures build/tracks
+python -m sumauma.io msa build/tracks/tracks_aa.fa build/tracks/tracks_3di.fa build/family
+```
+
+```python
+from sumauma.io import read_paired, read_foldmason
+
+source = read_paired("build/tracks/tracks_aa.fa", "build/tracks/tracks_3di.fa")
+rows, guide = read_foldmason("build/family/msa", source=source)
+print(len(rows), len(next(iter(rows.values())).sequence), guide)
+```
+
+The commands call `foldseek_tracks(source, folder, foldseek="foldseek")` and `foldmason(amino_acids, three_di, folder, executable="foldmason")`, respectively. The first returns ungapped tracks from a structure file or directory. Its [optional prediction mode](models.md#predicted-structural-profiles) instead takes a FASTA. The second stages both tracks in the same order without shuffling, then runs `structuremsa` and returns the checked alignment and guide. Each writes a local manifest with the external version and track checksums. The tools can leave partial output after an error. Use only results of successful calls.
+
+`read_foldmason(prefix, source=None)` reads `_aa.fa`, `_3di.fa` and `.nw` appended to the prefix. It checks the Newick leaf identifiers with Curupixá and returns the original guide text, retaining branch lengths where supplied and preserving multifurcations. The phylogenetics component is required for that check. Pass the ungapped mapping as `source` to check that every original amino acid and state survives in order, ignoring letter case. The paired readers take time and memory linear in total input size. Bad tracks raise `ValueError`. Missing files and failed external commands raise `OSError` and `subprocess.CalledProcessError`, respectively.
+
+With Foldseek 11-b853a93 and FoldMason 4-dd3c235 this procedure gave three rows of 154 columns. Running FoldMason `easy-msa` directly on the same structures gave 155 columns and a different first merge. The paired files lack Cartesian coordinates. Neither guide establishes a biological root, evolutionary branch lengths or ancestral three-dimensional structures.
+
+### Foldseek search intervals
+
+Use the following explicit output fields with `foldseek easy-search` or `convertalis`. For example, given the structures above, search a single query against the whole directory, including the query itself.
+
+```sh
+foldseek easy-search build/structures/d1asha_ build/structures build/hits.tsv build/tmp --threads 1 \
+  --format-output query,target,qstart,qend,tstart,tend,qaln,taln,q3dialn,t3dialn
+```
+
+```python
+from sumauma.io import read_foldseek
+
+for query, target in read_foldseek("build/hits.tsv", queries=source, targets=source):
+    print(query.name, target.name, target.start, target.stop)
+```
+
+`read_foldseek(path, queries=None, targets=None)` streams headerless TSV in `sumauma.io.FOLDSEEK_FIELDS` order. Each hit yields two `Segment(name, start, stop, sequence, three_di)` rows. It converts one-based inclusive offsets to zero-based half-open intervals, checks the span against the ungapped residue count and rejects unequal widths or double gaps. Supply one or both source maps to verify the named ungapped slices in both alphabets. These offsets index the exported protein, including any omissions introduced during structure conversion. They need not equal PDB residue numbers. A local hit alone does not define an evolutionary domain or establish orthology.
+
+## Downloading databases
+
+Run `python -m sumauma.io list` to inspect the installed Foldseek catalogue without a network request. The underlying [databases command](https://github.com/steineggerlab/foldseek#databases) supplies names and source links. Check current size, available scratch space, release, citation and reuse conditions for the exact precomputed resource. Some require hundreds of gigabytes. Foldseek and FoldMason distribute their software under GPLv3. The data, annotations, assembled archives and model weights have their own terms. Consult the [PDB policies](https://www.wwpdb.org/about/usage-policies) or [AlphaFold DB terms](https://alphafold.ebi.ac.uk/terms) as applicable and check any additional material in the selected package.
+
+Only the explicit `fetch` operation invokes the downloader. After reviewing the terms, set `DATA_TERMS` to the applicable licence and source notice. The following example requests the full prebuilt PDB resource.
+
+```sh
+python -m sumauma.io fetch PDB build/pdb --licence "${DATA_TERMS:?record the reviewed terms first}"
+```
+
+The Python equivalents are `databases(foldseek="foldseek")` and `fetch_database(name, folder, licence=..., foldseek="foldseek", expected=None)`. The latter accepts a catalogue entry and a fresh directory. It returns the local `db` prefix or model directory. Keep `manifest.json` with the files. It records the catalogue URL, user-supplied terms, Foldseek version and SHA-256 of each delivered file. Hashing adds a sequential pass over the download. These local fingerprints identify a snapshot. They neither authenticate the provider nor force future downloads to return the same release. For an exact repeat supply a trusted prior manifest with `--expected FILE` or `expected=path`. The downloader checks the requested name, licence, source and Foldseek version before transfer and every delivered digest afterwards. A mismatch raises `ValueError` and any downloaded files must be treated as unverified. Confirm expected digests with the provider where available. No third-party database, executable or weights are included with Sumaúma.
+
 ## C
 
 Link [the installed C library](README.md#linking-from-c) and include [sumauma/store.h](../include/sumauma/store.h). The Python writer produces the same file that C reads. With the file above, the following function returns the same embedding alignment score.

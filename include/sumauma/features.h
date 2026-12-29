@@ -18,7 +18,7 @@ typedef struct {
   double score;        /* (cosine_sum - offset * overlap) / sqrt(overlap). */
 } sumauma_peak;
 
-/* Rank ungapped diagonals by FFT cross-correlation. Write at most capacity
+/* Rank ungapped diagonals by cross-correlation. Write at most capacity
    records in decreasing score order, setting *count to the number returned.
    minimum (overlap), separation (absolute lag difference) and capacity must
    be positive. minimum may not exceed the shorter input length. */
@@ -43,6 +43,23 @@ crpx_status sumauma_quantise(sumauma_embedding x, sumauma_embedding centres, uin
    data in ascending rolling hash order. Collisions are resolved by comparing
    bytes. Short inputs give zero offsets. All sizes must be positive. */
 crpx_status sumauma_kmers(const uint8_t *data, size_t length, size_t k, size_t *out, size_t capacity, size_t *count);
+
+/* Return the positions of minimum mixed hashes in consecutive windows
+   of width k-mers. Emit changes only, breaking ties at the leftmost word.
+   Supply length offsets. Positive sizes, zero hits for short inputs. */
+crpx_status sumauma_minimisers(const uint8_t *data, size_t length, size_t k, size_t width,
+                               size_t *out, size_t *count);
+
+/* Concatenate row i and up to radius neighbours on each side in input
+   order, padding missing rows with zeros. Call separately for each unit.
+   Write rows * (2 * radius + 1) * columns doubles. */
+crpx_status sumauma_context_windows(sumauma_embedding x, size_t radius, double *out);
+
+/* Learn symmetric natural log odds from length > 0 aligned training pairs,
+   excluding gaps. Codes must be in [0,states), states in 1..256. Add a
+   positive pseudocount to every ordered cell. Write states * states doubles. */
+crpx_status sumauma_pair_scores(size_t states, const uint8_t *first, const uint8_t *second, size_t length,
+                                double pseudocount, double *out);
 
 #ifdef __cplusplus
 }

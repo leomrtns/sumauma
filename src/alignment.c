@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <sumauma/alignment.h>
+#include <curupixa/affine.h>
 #include "unit.h"
 #ifdef SUMAUMA_PROTEIN_MODELS
 #include <curupixa/sequence_models.h>
@@ -21,6 +22,33 @@ sumauma_options sumauma_options_default(void)
   return (sumauma_options){.scoring = sumauma_scoring_default()};
 }
 
+#ifdef SUMAUMA_PROTEIN_MODELS
+/* Take ownership of the constructed model. The transition matrix uses
+   expected substitutions per residue and the stationary background.
+   Scaling the upstream log2 odds by ln(2) expresses scores in nats. */
+static crpx_status protein_scores(crpx_substitution_model *model, double distance, double values[400])
+{
+  double transitions[400];
+  crpx_status status = crpx_substitution_model_compute_transition_matrix(model, distance, CRPX_BRANCH_FIXED,
+                                                                         transitions, 400);
+  if (!status) {
+    char alphabet[20][2] = {{0}};
+    const char *labels[20];
+    for (size_t i = 0; i < 20; ++i) {
+      alphabet[i][0] = SUMAUMA_PROTEIN_ALPHABET[i];
+      labels[i] = alphabet[i];
+    }
+    const double *pi = crpx_substitution_model_frequencies(model);
+    crpx_score_matrix *scores = NULL;
+    status = crpx_score_matrix_new_from_transition_probabilities(20, labels, transitions, pi, log(2.0), &scores);
+    if (!status) memcpy(values, scores->scores, sizeof transitions);
+    crpx_score_matrix_free(scores);
+  }
+  crpx_substitution_model_free(model);
+  return CRPX_REPORT_STATUS(status);
+}
+#endif
+
 crpx_status sumauma_protein_matrix(const char *model, double distance, double values[400])
 {
   if (!model || !values || !isfinite(distance) || distance <= 0)
@@ -34,26 +62,22 @@ crpx_status sumauma_protein_matrix(const char *model, double distance, double va
   else return CRPX_REPORT_STATUS(CRPX_ERROR_INVALID_ARGUMENT);
   if (strcmp(SUMAUMA_PROTEIN_ALPHABET, CRPX_PROTEIN_ALPHABET))
     return CRPX_REPORT_STATUS(CRPX_ERROR_UNSUPPORTED);
-
   crpx_substitution_model *m = NULL;
-  crpx_status status = crpx_substitution_model_protein(id, NULL, &m);
-  if (status) return status;
-  double p[400];
-  status = crpx_substitution_model_transition(m, distance, CRPX_BRANCH_FIXED, p, 400);
-  if (!status) {
-    /* Under stationarity the joint and independent probabilities share pi_i. */
-    const double *pi = crpx_substitution_model_frequencies(m);
-    for (size_t k = 0; k < 400; ++k) {
-      if (!(p[k] > 0 && isfinite(p[k]))) {
-        status = CRPX_ERROR_NUMERIC;
-        break;
-      }
-      p[k] = log(p[k]) - log(pi[k % 20]);
-    }
-    if (!status) memcpy(values, p, sizeof p);
-  }
-  crpx_substitution_model_free(m);
-  return CRPX_REPORT_STATUS(status);
+  crpx_status status = crpx_substitution_model_new_protein(id, NULL, &m);
+  return status ? status : protein_scores(m, distance, values);
+#else
+  return CRPX_REPORT_STATUS(CRPX_ERROR_UNSUPPORTED);
+#endif
+}
+
+crpx_status sumauma_protein_matrix_read_paml(const char *path, double distance, double values[400])
+{
+  if (!path || !*path || !values || !isfinite(distance) || distance <= 0)
+    return CRPX_REPORT_STATUS(CRPX_ERROR_INVALID_ARGUMENT);
+#ifdef SUMAUMA_PROTEIN_MODELS
+  crpx_substitution_model *m = NULL;
+  crpx_status status = crpx_substitution_model_read_paml(path, 20, NULL, &m);
+  return status ? status : protein_scores(m, distance, values);
 #else
   return CRPX_REPORT_STATUS(CRPX_ERROR_UNSUPPORTED);
 #endif
@@ -87,9 +111,11 @@ static crpx_status reserve(buffer *b, size_t n, size_t width)
 }
 
 struct sumauma_workspace {
-  buffer query, target, substitutions, row, trace;
+  crpx_affine_workspace *affine;
+  buffer query, target, substitutions;
+  buffer row, trace; /* Strict semi-global ends and dense symbol batches. */
   /* Compile identity and arbitrary symbol order into the same lookup. */
-  double table[26][26], bound;
+  double table[26 * 26], bound;
   int allowed[26];
 };
 
@@ -97,12 +123,19 @@ crpx_status sumauma_workspace_new(sumauma_workspace **out)
 {
   if (!out) return CRPX_REPORT_STATUS(CRPX_ERROR_INVALID_ARGUMENT);
   *out = calloc(1, sizeof **out);
-  return *out ? CRPX_OK : CRPX_REPORT_STATUS(CRPX_ERROR_ALLOCATION);
+  if (!*out) return CRPX_REPORT_STATUS(CRPX_ERROR_ALLOCATION);
+  crpx_status status = crpx_affine_workspace_new(&(*out)->affine);
+  if (status) {
+    free(*out);
+    *out = NULL;
+  }
+  return status;
 }
 
 void sumauma_workspace_free(sumauma_workspace *w)
 {
   if (!w) return;
+  crpx_affine_workspace_free(w->affine);
   free(w->query.data);
   free(w->target.data);
   free(w->substitutions.data);
@@ -144,7 +177,7 @@ static crpx_status compile(sumauma_workspace *w, const sumauma_options *o, size_
         double s = t.values[i * t.size + j];
         if (!isfinite(s)) return CRPX_ERROR_INVALID_ARGUMENT;
         w->bound = larger(w->bound, fabs(s));
-        w->table[code(t.alphabet[i])][code(t.alphabet[j])] = s;
+        w->table[26 * code(t.alphabet[i]) + code(t.alphabet[j])] = s;
       }
   } else if (dim) {
     w->bound = larger(w->bound, 1 + fabs(o->cosine_offset));
@@ -152,7 +185,7 @@ static crpx_status compile(sumauma_workspace *w, const sumauma_options *o, size_
     w->bound = larger(w->bound, larger(fabs(p.match), fabs(p.mismatch)));
     for (int i = 0; i < 26; ++i) {
       w->allowed[i] = 1;
-      for (int j = 0; j < 26; ++j) w->table[i][j] = i == j ? p.match : p.mismatch;
+      for (int j = 0; j < 26; ++j) w->table[26 * i + j] = i == j ? p.match : p.mismatch;
     }
   }
   return !dim && o->cosine_offset != 0 ? CRPX_ERROR_INVALID_ARGUMENT : CRPX_OK;
@@ -224,105 +257,141 @@ static void cosines(const double *x, const double *y, size_t n, size_t d, double
   }
 }
 
-/* Keep both gap predecessors even when the best path to the cell ends
-   in a pair. An optimal extension can pass through a non-maximal state. */
+typedef struct { ptrdiff_t lag; size_t radius; } band;
+
+/* A single scorer serves the Curupixa span callback and semi-global rows.
+   The padded blocks permit vectorised reads at either edge of a local band. */
+typedef struct {
+  sumauma_workspace *workspace;
+  const sumauma_options *options;
+  const uint8_t *first, *second;
+  size_t dimension;
+} scorer;
+
+static crpx_status score_span(void *context, size_t i, size_t j, size_t count, double *scores)
+{
+  const scorer *s = context;
+  sumauma_workspace *w = s->workspace;
+  const sumauma_scoring p = s->options->scoring;
+  if (s->dimension) {
+    size_t start = j / WIDTH * WIDTH;
+    const double *x = w->query.data, *y = w->target.data;
+    double *block = w->substitutions.data;
+    cosines(x + i * s->dimension, y + start * s->dimension, j + count - start, s->dimension,
+            s->options->cosine_offset, block + start);
+    if (scores != block + j) memcpy(scores, block + j, count * sizeof(double));
+  } else if (s->first && s->options->matrix.size) {
+    const sumauma_matrix scores_by_code = s->options->matrix;
+    const double *row = scores_by_code.values + scores_by_code.size * s->first[i];
+    for (size_t k = 0; k < count; ++k) scores[k] = row[s->second[j + k]];
+  } else {
+    for (size_t k = 0; k < count; ++k)
+      scores[k] = s->first[i] == s->second[j + k] ? p.match : p.mismatch;
+  }
+  return CRPX_OK;
+}
+
+/* FIT_SEPARATED permits deletions adjacent to clipped target flanks.
+   Sumauma treats those flanks as free insertions, so opposite gaps may
+   only meet through a pair, including at the two ends. The same dense
+   recurrence with charged flanks retains extension-first ties and the
+   measured throughput advantage for global symbol batches. */
 enum { PAIR, UP, LEFT, STOP, STATE_MASK = 3, EXTEND_UP = 4, EXTEND_LEFT = 8 };
 typedef struct { double pair, up, left; } cell;
-typedef struct { double score; size_t i, j; unsigned state; } endpoint;
 
-static unsigned best(cell s)
+static crpx_status dense_alignment(scorer *s, size_t m, size_t n, double *score, sumauma_alignment *result)
 {
-  /* Encode ties in the state priority so traceback has no data-dependent
-     branches for the common case of three finite candidates. */
-  unsigned up = (s.up > s.pair) & (s.up >= s.left);
-  unsigned left = (s.left > s.pair) & (s.left > s.up);
-  return up * UP + left * LEFT;
-}
+  sumauma_workspace *w = s->workspace;
+  const sumauma_scoring p = s->options->scoring;
+  int fit = s->options->mode == SUMAUMA_SEMIGLOBAL;
+  crpx_status status = reserve(&w->row, n + 1, sizeof(cell));
+  if (!status && result) status = reserve(&w->trace, m + 1, n + 1);
+  if (status) return status;
 
-static double maximum(cell s)
-{
-  return larger(s.pair, larger(s.up, s.left));
-}
-
-/* In a local band, store only the visited columns. The previous row's
-   rightmost column can advance by at most one and all new cells still have
-   the local initial value. The left edge has no horizontal predecessor. */
-typedef struct { ptrdiff_t lag, radius; } band;
-
-static size_t left_edge(const band *strip, size_t i)
-{
-  ptrdiff_t lo = (ptrdiff_t)i + strip->lag - strip->radius;
-  return lo > 1 ? (size_t)lo : 1;
-}
-
-/* A NULL trace selects the rolling-row scoring path. For semi-global fits
-   leading/trailing LEFT runs are free and omitted from the reported path.
-   Switching directly between opposite gaps is still disallowed. */
-static endpoint fill(sumauma_workspace *w, size_t m, size_t n, size_t d,
-                     const sumauma_options *o, unsigned char *trace, size_t stride,
-                     const band *strip, const uint8_t *x, const uint8_t *y)
-{
-  const sumauma_scoring p = o->scoring;
-  int local = o->mode == SUMAUMA_LOCAL, fit = o->mode == SUMAUMA_SEMIGLOBAL;
-  endpoint end = {.score = local ? 0 : -INFINITY, .state = STOP};
   cell *row = w->row.data;
-  const unsigned char *a = w->query.data, *b = w->target.data;
-  double *sub = w->substitutions.data;
+  const uint8_t *a = w->query.data, *b = w->target.data;
+  unsigned char *trace = result ? w->trace.data : NULL;
   row[0] = (cell){0, -INFINITY, -INFINITY};
   if (trace) trace[0] = STOP;
   for (size_t j = 1; j <= n; ++j) {
     double cost = j == 1 ? -p.gap_open : row[j - 1].left - p.gap_extend;
-    row[j] = (cell){-INFINITY, -INFINITY, local || fit ? 0 : cost};
-    if (trace && !strip) trace[j] = local || fit ? STOP : LEFT | (j > 1 ? EXTEND_LEFT : 0);
+    row[j] = (cell){-INFINITY, -INFINITY, fit ? 0 : cost};
+    if (trace) trace[j] = fit ? STOP : LEFT | (j > 1 ? EXTEND_LEFT : 0);
   }
   for (size_t i = 1; i <= m; ++i) {
-    size_t lo = 1, hi = n, shift = 0;
-    if (strip) {
-      ptrdiff_t right = (ptrdiff_t)i + strip->lag + strip->radius;
-      lo = shift = left_edge(strip, i);
-      if (right < 1 || lo > n) continue;
-      if ((size_t)right < hi) hi = (size_t)right;
-    }
-    unsigned char *step = trace ? trace + i * stride : NULL;
-    cell diagonal = row[lo - 1];
-    double cost = i == 1 ? -p.gap_open : row[0].up - p.gap_extend;
-    row[0] = (cell){-INFINITY, local ? 0 : cost, -INFINITY};
-    if (step && !strip) step[0] = local ? STOP : UP | (i > 1 ? EXTEND_UP : 0);
-    if (d) {
-      /* Round down to a packed block. The final block is already padded. */
-      size_t start = (lo - 1) / WIDTH * WIDTH;
-      cosines((const double *)w->query.data + (i - 1) * d, (const double *)w->target.data + start * d,
-              hi - start, d, o->cosine_offset, sub + start);
-    } else if (x) {
-      for (size_t j = 0; j < n; ++j) sub[j] = x[i - 1] == y[j] ? p.match : p.mismatch;
-    }
-    const double *table = d || x ? NULL : w->table[a[i - 1]];
+    cell diagonal = row[0];
+    row[0] = (cell){-INFINITY, i == 1 ? -p.gap_open : row[0].up - p.gap_extend, -INFINITY};
+    unsigned char *step = trace ? trace + i * (n + 1) : NULL;
+    if (step) step[0] = UP | (i > 1 ? EXTEND_UP : 0);
+    /* For letters, index the prepared table directly. Byte equality
+       and vector scoring fill a contiguous row once per query residue. */
+    double *sub = w->substitutions.data;
+    const double *table = s->dimension || s->first ? NULL : w->table + 26 * a[i - 1];
+    if (!table) score_span(s, i - 1, 0, n, sub);
     cell prev = row[0];
-    for (size_t j = lo; j <= hi; ++j) {
+    for (size_t j = 1; j <= n; ++j) {
       cell above = row[j];
-      double pair = maximum(diagonal) + (table ? table[b[j - 1]] : sub[j - 1]);
+      double match = table ? table[b[j - 1]] : sub[j - 1];
+      double pair = larger(diagonal.pair, larger(diagonal.up, diagonal.left)) + match;
       double open_up = above.pair - p.gap_open, extend_up = above.up - p.gap_extend;
       double open_left = prev.pair - p.gap_open, extend_left = prev.left - p.gap_extend;
       prev = (cell){pair, larger(open_up, extend_up), larger(open_left, extend_left)};
-      if (local) {
-        prev.pair = larger(0, pair);
-        if (pair > end.score) end = (endpoint){pair, i, j, PAIR};
-      }
       if (step) {
-        unsigned state = local && maximum(prev) <= 0 ? STOP : best(prev);
-        step[j - shift] = (unsigned char)(state | (extend_up >= open_up ? EXTEND_UP : 0) |
-                                          (extend_left >= open_left ? EXTEND_LEFT : 0));
+        /* Record both gap decisions, including non-maximal states. */
+        unsigned up = (prev.up > prev.pair) & (prev.up >= prev.left);
+        unsigned left = (prev.left > prev.pair) & (prev.left > prev.up);
+        unsigned best = up * UP + left * LEFT;
+        step[j] = (unsigned char)(best | (extend_up >= open_up ? EXTEND_UP : 0) |
+                                  (extend_left >= open_left ? EXTEND_LEFT : 0));
       }
       row[j] = prev;
       diagonal = above;
     }
   }
+  size_t i = m, j = n;
+  unsigned state = PAIR;
+  /* Uncharged trailing insertions are omitted. In the remaining endpoint
+     ties select the first paired column, then up, then left. */
   if (fit) {
-    for (size_t j = 1; j <= n; ++j)
-      if (row[j].pair > end.score) end = (endpoint){row[j].pair, m, j, PAIR};
-    if (row[n].up > end.score) end = (endpoint){row[n].up, m, n, UP};
-  } else if (!local) end = (endpoint){maximum(row[n]), m, n, best(row[n])};
-  return end;
+    j = 1;
+    for (size_t k = 2; k <= n; ++k)
+      if (row[k].pair > row[j].pair) j = k;
+  }
+  *score = row[j].pair;
+  if (row[n].up > *score) {
+    j = n;
+    state = UP;
+    *score = row[n].up;
+  }
+  if (!fit && row[n].left > *score) {
+    state = LEFT;
+    *score = row[n].left;
+  }
+  if (!result) return CRPX_OK;
+
+  result->first_end = i;
+  result->second_end = j;
+  result->operations = malloc(i + j + 1);
+  if (!result->operations) return CRPX_ERROR_ALLOCATION;
+  char *path = result->operations;
+  while (state != STOP) {
+    unsigned step = trace[i * (n + 1) + j];
+    path[result->length++] = "MDI"[state];
+    if (state != LEFT) --i;
+    if (state != UP) --j;
+    if (!i && !j) break;
+    if (state == PAIR) state = trace[i * (n + 1) + j] & STATE_MASK;
+    else if (state == UP) state = step & EXTEND_UP ? UP : PAIR;
+    else state = step & EXTEND_LEFT ? LEFT : PAIR;
+  }
+  result->second_start = j;
+  path[result->length] = '\0';
+  for (size_t k = 0; k < result->length / 2; ++k) {
+    char tmp = path[k];
+    path[k] = path[result->length - k - 1];
+    path[result->length - k - 1] = tmp;
+  }
+  return CRPX_OK;
 }
 
 /* The same path projects onto any per-position track. D consumes the first
@@ -336,55 +405,81 @@ static char *project(const char *s, size_t start, const char *path, size_t lengt
   return aligned;
 }
 
-static crpx_status traceback(const sumauma_sequence *a, const sumauma_sequence *b,
-                             const unsigned char *trace, size_t stride, const band *strip,
-                             endpoint end, sumauma_alignment **out)
+/* Translate scores and coordinates without retaining any upstream storage.
+   The caller owns the result, independently of the workspace lifetime. */
+static crpx_status solve(scorer *s, size_t m, size_t n, const band *strip,
+                         double *score, sumauma_alignment *result)
+{
+  sumauma_workspace *w = s->workspace;
+  const sumauma_options *o = s->options;
+  if (m >= SIZE_MAX - n || w->bound > DBL_MAX / (2.0 * (double)(m + n))) return CRPX_ERROR_OVERFLOW;
+  if (strip && (strip->lag <= -(ptrdiff_t)m || strip->lag >= (ptrdiff_t)n))
+    return CRPX_ERROR_INVALID_ARGUMENT;
+  crpx_status status = CRPX_OK;
+  if (s->dimension || s->first) {
+    if (n > SIZE_MAX - (WIDTH - 1)) return CRPX_ERROR_OVERFLOW;
+    status = reserve(&w->substitutions, n + WIDTH - 1, sizeof(double));
+    if (status) return status;
+  }
+  if (o->mode == SUMAUMA_SEMIGLOBAL || (o->mode == SUMAUMA_GLOBAL && !s->dimension))
+    return dense_alignment(s, m, n, score, result);
+
+  crpx_affine_options settings = {
+    .mode = o->mode == SUMAUMA_GLOBAL ? CRPX_AFFINE_GLOBAL_SEPARATED : CRPX_AFFINE_LOCAL_SEPARATED,
+    .open = o->scoring.gap_open, .extend = o->scoring.gap_extend,
+    .diagonal = strip ? strip->lag : 0, .radius = strip ? strip->radius : SIZE_MAX
+  };
+  crpx_affine_input input = {.n = m, .m = n, .metric = CRPX_AFFINE_SPAN, .span = score_span, .context = s};
+  if (s->first && o->matrix.size) {
+    input.metric = CRPX_AFFINE_BYTE_TABLE;
+    input.width = o->matrix.size;
+    input.table = o->matrix.values;
+    input.first_bytes = s->first;
+    input.second_bytes = s->second;
+  } else if (!s->dimension && !s->first) {
+    input.metric = CRPX_AFFINE_BYTE_TABLE;
+    input.width = 26;
+    input.table = w->table;
+    input.first_bytes = w->query.data;
+    input.second_bytes = w->target.data;
+  }
+  if (!result) return crpx_affine_score(&input, &settings, w->affine, score);
+  crpx_affine_result *r = NULL;
+  status = crpx_affine_align(&input, &settings, w->affine, &r);
+  if (status) return status;
+  *score = r->score;
+  if (r->length) {
+    result->first_start = r->first_begin;
+    result->first_end = r->first_end;
+    result->second_start = r->second_begin;
+    result->second_end = r->second_end;
+  }
+  result->length = r->length;
+  result->operations = malloc(r->length + 1);
+  if (result->operations) memcpy(result->operations, r->path, r->length + 1);
+  crpx_affine_result_free(r);
+  return result->operations ? CRPX_OK : CRPX_ERROR_ALLOCATION;
+}
+
+static crpx_status align_tracks(scorer *s, size_t m, size_t n, const band *strip,
+                                const sumauma_sequence *a, const sumauma_sequence *b, sumauma_alignment **out)
 {
   sumauma_alignment *r = calloc(1, sizeof *r);
   if (!r) return CRPX_ERROR_ALLOCATION;
-  r->score = end.score;
-  size_t i = r->first_end = end.i, j = r->second_end = end.j;
-  r->operations = malloc(i + j + 1);
-  if (!r->operations) goto fail;
-  unsigned state = end.state;
-  while (state != STOP) {
-    unsigned step = trace[i * stride + j - (strip ? left_edge(strip, i) : 0)];
-    r->operations[r->length++] = "MDI"[state];
-    if (state != LEFT) --i;
-    if (state != UP) --j;
-    /* A diagonal predecessor stays in this band until it meets an axis.
-       The axes themselves have no entries in the compressed trace. */
-    if (strip && (!i || !j)) break;
-    if (state == PAIR) state = trace[i * stride + j - (strip ? left_edge(strip, i) : 0)] & STATE_MASK;
-    else if (state == UP) state = step & EXTEND_UP ? UP : PAIR;
-    else state = step & EXTEND_LEFT ? LEFT : PAIR;
-    if (!i && !j) break;
+  crpx_status status = solve(s, m, n, strip, &r->score, r);
+  if (!status && a && a->residues) {
+    r->first = project(a->residues, r->first_start, r->operations, r->length, 'I');
+    r->second = project(b->residues, r->second_start, r->operations, r->length, 'D');
+    if (!r->first || !r->second) status = CRPX_ERROR_ALLOCATION;
   }
-  r->first_start = i;
-  r->second_start = j;
-  size_t length = r->length;
-  char *path = r->operations;
-  path[length] = '\0';
-  for (size_t k = 0; k < length / 2; ++k) {
-    char tmp = path[k];
-    path[k] = path[length - k - 1];
-    path[length - k - 1] = tmp;
+  if (!status && a && a->three_di) {
+    r->first_3di = project(a->three_di, r->first_start, r->operations, r->length, 'I');
+    r->second_3di = project(b->three_di, r->second_start, r->operations, r->length, 'D');
+    if (!r->first_3di || !r->second_3di) status = CRPX_ERROR_ALLOCATION;
   }
-  if (a->residues) {
-    r->first = project(a->residues, i, path, length, 'I');
-    r->second = project(b->residues, j, path, length, 'D');
-    if (!r->first || !r->second) goto fail;
-  }
-  if (a->three_di) {
-    r->first_3di = project(a->three_di, i, path, length, 'I');
-    r->second_3di = project(b->three_di, j, path, length, 'D');
-    if (!r->first_3di || !r->second_3di) goto fail;
-  }
-  *out = r;
-  return CRPX_OK;
-fail:
-  sumauma_alignment_free(r);
-  return CRPX_ERROR_ALLOCATION;
+  if (status) sumauma_alignment_free(r);
+  else *out = r;
+  return status;
 }
 
 static crpx_status run(sumauma_workspace *w, const sumauma_sequence *a, const sumauma_sequence *targets,
@@ -404,24 +499,10 @@ static crpx_status run(sumauma_workspace *w, const sumauma_sequence *a, const su
       return CRPX_ERROR_INVALID_ARGUMENT;
     status = prepare(w, b, 1, &n);
     if (status) return status;
-    /* A path has at most m+n columns. Reserve headroom for rounding. */
-    if (m >= SIZE_MAX - n || w->bound > DBL_MAX / (2.0 * (double)(m + n))) return CRPX_ERROR_OVERFLOW;
-    size_t stride = n + 1;
-    if (strip) {
-      if (m > PTRDIFF_MAX / 3 || n > PTRDIFF_MAX / 3) return CRPX_ERROR_OVERFLOW;
-      if (strip->lag <= -(ptrdiff_t)m || strip->lag >= (ptrdiff_t)n) return CRPX_ERROR_INVALID_ARGUMENT;
-      size_t width = 2 * (size_t)strip->radius + 1;
-      if (width < stride) stride = width;
-    }
-    status = reserve(&w->row, n + 1, sizeof(cell));
-    if (!status && d) status = reserve(&w->substitutions, n + WIDTH - 1, sizeof(double));
-    if (!status && out) status = reserve(&w->trace, m + 1, stride);
+    scorer s = {.workspace = w, .options = o, .dimension = d};
+    if (out) return align_tracks(&s, m, n, strip, a, b, out);
+    status = solve(&s, m, n, NULL, scores + k, NULL);
     if (status) return status;
-    if (out) {
-      endpoint end = fill(w, m, n, d, o, w->trace.data, stride, strip, NULL, NULL);
-      return traceback(a, b, w->trace.data, stride, strip, end, out);
-    }
-    scores[k] = fill(w, m, n, d, o, NULL, stride, NULL, NULL, NULL).score;
   }
   return CRPX_OK;
 }
@@ -448,7 +529,7 @@ crpx_status sumauma_align_band(sumauma_workspace *w, const sumauma_sequence *a, 
   *out = NULL;
   if (!options || options->mode != SUMAUMA_LOCAL) return CRPX_REPORT_STATUS(CRPX_ERROR_INVALID_ARGUMENT);
   if (radius > PTRDIFF_MAX / 3) return CRPX_REPORT_STATUS(CRPX_ERROR_OVERFLOW);
-  band strip = {lag, (ptrdiff_t)radius};
+  band strip = {lag, radius};
   return CRPX_REPORT_STATUS(run(w, a, b, 1, options, &strip, NULL, out));
 }
 
@@ -459,20 +540,29 @@ crpx_status sumauma_align_codes(sumauma_workspace *w, const uint8_t *a, size_t m
   *out = NULL;
   sumauma_options defaults = sumauma_options_default();
   const sumauma_options *o = options ? options : &defaults;
-  if (!w || !a || !b || !m || !n || o->matrix.size) return CRPX_REPORT_STATUS(CRPX_ERROR_INVALID_ARGUMENT);
-  crpx_status status = compile(w, o, 0);
+  sumauma_matrix table = o->matrix;
+  if (!w || !a || !b || !m || !n || table.alphabet || table.size > 256 || !!table.values != !!table.size)
+    return CRPX_REPORT_STATUS(CRPX_ERROR_INVALID_ARGUMENT);
+  if (m >= SIZE_MAX - n) return CRPX_REPORT_STATUS(CRPX_ERROR_OVERFLOW);
+  /* Raw codes index the table directly, with no letter remapping.
+     Check the entire input before either native or semi-global scoring. */
+  sumauma_options identity = *o;
+  identity.matrix = (sumauma_matrix){0};
+  crpx_status status = compile(w, &identity, 0);
   if (status) return CRPX_REPORT_STATUS(status);
-  if (m >= SIZE_MAX - n || w->bound > DBL_MAX / (2.0 * (double)(m + n)))
-    return CRPX_REPORT_STATUS(CRPX_ERROR_OVERFLOW);
-  status = reserve(&w->row, n + 1, sizeof(cell));
-  if (!status) status = reserve(&w->substitutions, n, sizeof(double));
-  if (!status) status = reserve(&w->trace, m + 1, n + 1);
-  if (!status) {
-    sumauma_sequence unlabelled = {0};
-    endpoint end = fill(w, m, n, 0, o, w->trace.data, n + 1, NULL, a, b);
-    status = traceback(&unlabelled, &unlabelled, w->trace.data, n + 1, NULL, end, out);
+  if (table.size) {
+    w->bound = larger(o->scoring.gap_open, o->scoring.gap_extend);
+    for (size_t i = 0; i < table.size * table.size; ++i) {
+      if (!isfinite(table.values[i])) return CRPX_REPORT_STATUS(CRPX_ERROR_INVALID_ARGUMENT);
+      w->bound = larger(w->bound, fabs(table.values[i]));
+    }
+    for (size_t i = 0; i < m; ++i)
+      if (a[i] >= table.size) return CRPX_REPORT_STATUS(CRPX_ERROR_INVALID_ARGUMENT);
+    for (size_t j = 0; j < n; ++j)
+      if (b[j] >= table.size) return CRPX_REPORT_STATUS(CRPX_ERROR_INVALID_ARGUMENT);
   }
-  return CRPX_REPORT_STATUS(status);
+  scorer s = {.workspace = w, .options = o, .first = a, .second = b};
+  return CRPX_REPORT_STATUS(align_tracks(&s, m, n, NULL, NULL, NULL, out));
 }
 
 crpx_status sumauma_align(const sumauma_sequence *a, const sumauma_sequence *b,

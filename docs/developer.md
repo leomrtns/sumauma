@@ -10,17 +10,27 @@ The C engine computes global, local and semi-global paths and one-to-many scores
 - [Native tests](../tests/test_alignment.c) exercise the C contract. [CLI tests](../tests/cli.cmake) cover FASTA pairing and failure cases. [Python tests](../tests/test_python.py) include exhaustive checks of short alignments and all three boundary conventions.
 - Keep [genefam-dist](https://github.com/leomrtns/genefam-dist) operational independently. Its existing OMA script uses paired amino acid and 3Di FASTA files, Foldseek and FoldMason. The paired examples here exercise the file convention. They do not validate a full downstream analysis.
 
-### Next experiment
+## Current experiments and next work
 
-Run the [globin example](alignment.md#stored-residue-vectors) with pretrained ESM-2 8M weights, then a larger checkpoint and ProstT5. The model host returned HTTP 403 during development. Real encoder and decoder classes were exercised with small randomly initialised networks. Keep the resolved revisions, layers, preprocessing and source of any 3Di states. Compare full paths, FFT proposals, quantised alignments and the greedy tree. The four globins check mechanics. Use held-out families to assess accuracy.
+The development round built against Curupixá `ed2d5fa2401c7949c4badfae1a42c54c36e7d6a9`, after reading its current headers and naming guidance. Cross-correlation, centroids, PCA, minimisers, paired-count score tables, packed profile products and most affine recurrences now supply the numerical work. Global letters and stricter semi-global endpoints remain for measured speed and compatibility. See the [logbook](logbook.md).
 
-For the greedy experiment, compare with a fixed guide tree using the same profile scoring and gaps. Measure structural alignment accuracy and recovery of known splits separately. The merge tree has no statistical rooting or branch lengths. Compare retaining all columns with pruning weakly occupied ancestral columns while retaining their descendant coordinates. Test how much candidate screening changes early merges before using it for large families.
+The [four methods](greedy.md) and [experiment](../examples/profiles.py) compare fixed average-linkage guides, greedy rescoring, occupancy/variance shrinkage and objective-checked refinement. Coordinate summaries rigidly superpose aligned Cα observations. These describe extant structures conditional on correspondence. No evolutionary folding model makes them inferred ancestral folds.
 
-Study the distribution of cosine similarities between unrelated residues. Select the cosine offset and gap penalties on independent data before comparing local alignments against evolutionary tables. Evaluate whether contextual information recovers pairs missed by those tables. Check performance with [the benchmark](../examples/benchmark.py) before changing storage or arithmetic.
+[Context models](features.md) fit a common PCA basis and discrete alphabet on training units. Metadata separates a domain interval, isoform and gene. Validate these alternatives on matched datasets before choosing a universal unit. Gene-level and pangenome graphs still need domain architecture, exon boundaries and rearrangement blocks.
+
+[Structural adapters](store.md#paired-structure-files) import FoldMason paths and Foldseek hits and run external tools. [Database downloads](store.md#downloading-databases) are explicit and produce manifests. Code licences and dataset terms are tracked separately. Independent implementations of published ideas remain possible under MIT. No downloaded reference database is bundled.
+
+[Probabilistic inference](inference.md) distinguishes substitution-state uncertainty at a given branch length from uncertainty over indel paths. Protein emissions reuse Curupixá LG/WAG. Gap parameters are illustrative. Fit and validate them on independent families before constructing expected profiles from uncertain correspondences. Current profile shrinkage has no posterior calibration.
+
+The [Raman experiment](models.md#raman-registration) uses checksum-pinned CC0 spectra and a spatial image. It tests shifts and synthetic degradation with a known operator. A learned basis conditions a small Gaussian inverse on instrument and noise. This application of operator conditioning and conditional transport addresses the inexpensive BAM question. A general neural flow remains a research extension, requiring measured gains over the exact Gaussian reference.
+
+Pretrained ESM-2 and ProstT5 inference remains blocked by HTTP 403 at official weight endpoints. Adapters, offline stores and external ProstT5/ModernProst command construction are available. Real coordinate-derived 3Di was tested with Foldseek and FoldMason. The tested Foldseek release lacks ModernProst, which capability detection rejects. Run pretrained comparisons when weights and a compatible executable are accessible.
+
+Next select independent families, train representations separately, freeze preprocessing and compare retrieval, alignment and true splits where available. Repeat at gene, isoform and domain scope. Calibrate indels and emissions before propagating probabilities. Measure preprocessing, transfer, storage and analysis separately at a stated thread count. Report measured energy or state the assumptions of an estimate.
 
 ## Research roadmap
 
-These are proposals. Revise the order in light of evidence and record the reasons in the logbook.
+These are proposals. Revise their order using the experiments above.
 
 ### Alignment and representation inputs
 
@@ -30,7 +40,7 @@ Investigate bounded-memory traceback for long sequences. [Wavefront alignment](h
 
 Measure how often FFT bands exclude the optimal local path as insertion size, domain order and feature width change. Compare signed sketches with projections learned on training data. Use [the synthetic benchmark](../examples/benchmark.py) with `--features` as a reproducible control.
 
-Compare identity, substitution matrices, cosine and learned scores. Evaluate joint amino acid, structural and embedding scores against the individual sources. Account for correlated predictions. Study how uncertainty in residue correspondence propagates through successive merges.
+Estimate background cosine distributions on unrelated residues. Choose offsets and gap costs on independent data. Compare identity, substitution matrices, cosine and learned scores. Evaluate joint amino acid, structural and embedding scores against the individual sources. Account for correlated predictions. Study how uncertainty in residue correspondence propagates through successive merges.
 
 ### Retrieval and calibration
 

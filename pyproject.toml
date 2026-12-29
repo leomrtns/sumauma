@@ -4,8 +4,8 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "sumauma"
-version = "0.3.0"
-description = "Pairwise and greedy multiple alignment of sequences, structural states and vector representations"
+version = "0.4.0"
+description = "Evolutionary genomics signal processing using learned representations"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -13,6 +13,8 @@ license-files = ["LICENSE"]
 
 [project.optional-dependencies]
 models = ["torch>=2.6", "transformers>=4.48,<5", "sentencepiece>=0.2", "numpy>=1.24", "protobuf>=3.20"]
+
+raman = ["numpy>=1.24", "h5py>=3.10"]
 
 [project.urls]
 Repository = "https://github.com/leomrtns/sumauma"

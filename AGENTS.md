@@ -6,11 +6,19 @@ Read [the handover and roadmap](docs/developer.md), the relevant headers, implem
 
 Use **Sumaúma** in UTF-8 prose and **sumauma** in plain ASCII, paths, identifiers, commands and package names. Use UK English in documentation and comments. Follow the surrounding conventions, including two-space C indentation and roughly 120 columns.
 
+## Purpose and computing budget
+
+Sumaúma is for **evolutionary genomics signal processing using learned representations**. A representation can be a structural alphabet, a small fitted basis, a codebook or a contextual vector. Language models are one possible source. Use evolutionary reasoning to ask which signals survive divergence, where order changes and which correspondences are uncertain. Useful outcomes include family retrieval, pangenome comparisons and alignment of ordered signals outside genomics. Tree estimation is optional.
+
+Design the ordinary analysis for a laptop CPU without a GPU, a large checkpoint or a remote service. Keep a small reproducible baseline. Reuse precomputed features where useful and account separately for their generation, transfer, storage and repeated analysis. Compare quality, wall time, CPU time, peak memory and bytes stored at a stated thread count. Report energy only when measured or explicitly modelled, with assumptions.
+
 ## Implementation and dependencies
 
 Keep the computational library and command-line interface in portable C17. Expose the same scientific capabilities through a small Python API. Use Python where it simplifies optional model or external software integration, or for independent validation. Keep precomputed inputs usable without a model runtime, downloaded weights or external aligners.
 
-Reuse Curupixá’s public headers and CMake targets. Keep general numerical algorithms in Curupixá when available and representation-specific logic here. Track the current `origin/main` with FetchContent by default. Preserve `FETCHCONTENT_SOURCE_DIR_CURUPIXA`, `CURUPIXA_USE_SYSTEM` and parent-provided targets. Never modify a caller’s checkout during a build. Check current upstream headers and rebuild dependent binaries after an ABI change.
+Before changing Sumaúma, check the relevant public headers and guides on Curupixá’s current `main`. Record the revision used for comparisons. Reuse its numerical routines and CMake targets. Keep representation-specific logic here. Document any missing semantics or measured benefit that justifies a specialised implementation, and compare against the upstream routine on identical inputs. Track the current `origin/main` with FetchContent by default. Preserve `FETCHCONTENT_SOURCE_DIR_CURUPIXA`, `CURUPIXA_USE_SYSTEM` and parent-provided targets. Never modify a caller’s checkout during a build. Rebuild dependent binaries after an ABI change.
+
+Function names must identify the object, operation and distinguishing method or input. Review names against the current Curupixá API before adding a wrapper. Give variables names that explain their scientific role. Use short mathematical names only in a small scope with definitions nearby. Distinguish a fitted parameter from an observation, a score from a probability and a source coordinate from an alignment column. Avoid new/old and fast/slow API suffixes.
 
 Use consistent, interpretable names across the library. Give the same operation the same verb. Distinguish scoring fixed inputs from searching alternatives. Name what varies and explain any choice driven by input metadata. Use `*_new()` and `*_free()` for owned object lifetimes and `*_init()` for in-place initialisation. Update callers, examples, tests and guides together when changing an API. Document migration and preserve frozen experiments.
 
@@ -25,6 +33,8 @@ Keep residue identifiers, order, coordinates and gap placement consistent across
 Distinguish heuristics, bounds and exact results. Keep scoring, optimisation and statistical significance independently callable. Distinguish candidate similarity, evidence for homology, inferred family membership and orthology. For evolutionary work, honour biological rootedness, branch-length units and availability, and multifurcations. Never silently invent lengths or resolve polytomies.
 
 ## Documentation and comments
+
+Comment code for the maintainer returning years later. Explain each function’s purpose, assumptions and result near its definition. For non-obvious calls, name what the arguments represent, their units, coordinate conventions, ownership and any special values. Explain what each substantive loop accumulates or preserves, why the traversal order matters and why a simpler approach would change correctness, numerical behaviour or cost. For example, explain that a gap counts in the profile denominator to preserve occupancy. Avoid narrating syntax or restating a loop counter. Update comments with the code.
 
 Document the public API in headers and in `docs/`. Headers must support correct calls. Guides should explain prerequisites, inputs, outputs, ownership, errors and examples alongside the scientific methods. Keep implementation contracts beside the relevant code. Explain non-obvious decisions and departures from published algorithms in comments.
 

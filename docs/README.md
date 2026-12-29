@@ -4,9 +4,10 @@ Sumaúma aligns pairs and scores batches of symbol or vector sequences. Read [Pa
 
 - [FFT, quantisation and candidates](features.md) covers proposals for local paths and screening large panels.
 - [Representation stores](store.md) explains how to share precomputed embeddings and 3Di states between C, the CLI and Python.
+- [Probabilistic inference](inference.md) describes alignment uncertainty and compact Gaussian inverse models.
 - [ESM-2 and ProstT5](models.md) describes optional inference. Install with `python -m pip install '.[models]'` only when generating representations.
 
-The installed headers are [alignment.h](../include/sumauma/alignment.h), [greedy.h](../include/sumauma/greedy.h), [features.h](../include/sumauma/features.h) and [store.h](../include/sumauma/store.h).
+The installed headers are [alignment.h](../include/sumauma/alignment.h), [greedy.h](../include/sumauma/greedy.h), [features.h](../include/sumauma/features.h) [store.h](../include/sumauma/store.h) and [inference.h](../include/sumauma/inference.h).
 
 ## Native build
 

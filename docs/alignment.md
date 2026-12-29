@@ -189,7 +189,7 @@ At the origin only `P` is finite, with value zero. Only a single gap run is poss
 
 Semi-global alignment makes the top row free. It considers every paired endpoint in the final row and the final `U` state in the last column. This is equivalent to waiving the costs of leading and trailing gaps in the first sequence and trimming them from admissible global paths. An overhang cannot abut a gap in the opposite row. Ties favour the earliest paired endpoint.
 
-Within a cell, ties favour a pair, then a gap in the second row, then a gap in the first. Within a gap state extension wins a tie. Traceback stores both gap decisions because an optimal extension can pass through a cell in which another state scores higher. Results optimise the specified objective up to floating-point rounding. Only one optimum is returned.
+Within a cell, ties favour a pair, then a gap in the second row, then a gap in the first. Gap-state ties follow the engine conventions documented below. Traceback stores both gap decisions because an optimal extension can pass through a cell in which another state scores higher. Results optimise the specified objective up to floating-point rounding. Only one optimum is returned.
 
 For lengths `m` and `n`, symbol scoring takes `O(mn)` time. Vectors of width `d` take `O(mnd)` time and `O((m+n)d)` extra space for normalised values. The engine packs eight target vectors by coordinate so the compiler can evaluate independent dot products together. The query is prepared once per native batch. Score-only evaluation stores a row of scores and linear input buffers. Traceback adds one byte per cell, about 100 MB for two lengths of 10,000. A workspace retains its largest allocations until freed. One query against many targets still visits every cell for each target.
 
@@ -204,3 +204,11 @@ Select gap costs and offsets for the representation using separate calibration d
 - Bashford, Chothia and Lesk (1987), *Journal of Molecular Biology* 196, 199–216, provide the structural globin alignment sampled in the HMMER tutorial.
 - [Van Kempen et al. (2024)](https://doi.org/10.1038/s41587-023-01773-0) introduce the 3Di representation used by Foldseek.
 - [Heinzinger et al. (2024)](https://doi.org/10.1093/nargab/lqae150) describe prediction of structural states from sequences with ProstT5.
+
+## Engine migration
+
+Global letter alignment retains the specialised serial kernel. Global vector and local searches use Curupixá separated-gap modes and Sumaúma score spans. The stricter semi-global kernel is retained because Curupixá fit permits an all-gap query in an empty target interval.
+
+Global letter and semi-global ties prefer gap extension. Upstream vector and local ties prefer opening. Equally optimal paths can differ from frozen experiments. Vector scores retain cosine clipping.
+
+LG and WAG remain built in. JTT and Dayhoff now load PAML files. C callers can use `sumauma_protein_matrix_read_paml(path, distance, values)`, install matrices at the configured Curupixá prefix or set `CURUPIXA_MATRIX_DIR` before execution. Wheels carry JTT and Dayhoff files and select their paths explicitly.

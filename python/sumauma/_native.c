@@ -136,12 +136,23 @@ static PyObject *align_pair(PyObject *self, PyObject *args)
                         &x, &y, &PyTuple_Type, &settings, &band, &codes)) return NULL;
   Py_ssize_t lag = 0, radius = 0, m = 0, n = 0;
   const char *first = NULL, *second = NULL;
+  PyObject *code_scores = Py_None;
   if (band != Py_None && !PyArg_ParseTuple(band, "nn", &lag, &radius)) return NULL;
   if (radius < 0 || (band != Py_None && codes != Py_None)) return error(CRPX_ERROR_INVALID_ARGUMENT);
-  if (codes != Py_None && !PyArg_ParseTuple(codes, "y#y#", &first, &m, &second, &n)) return NULL;
+  if (codes != Py_None && !PyArg_ParseTuple(codes, "y#y#|O", &first, &m, &second, &n, &code_scores)) return NULL;
 
   PyObject *result = NULL;
   if (options(settings, &o) && matrix(x, &a.embedding) && matrix(y, &b.embedding)) {
+    if (code_scores != Py_None) {
+      sumauma_embedding table = {0};
+      if (o.matrix.values) { error(CRPX_ERROR_INVALID_ARGUMENT); goto align_done; }
+      int ok = matrix(code_scores, &table);
+      o.matrix = (sumauma_matrix){NULL, table.values, table.rows};
+      if (!ok) goto align_done;
+      if (!table.rows || table.rows > 256 || table.rows != table.columns) {
+        error(CRPX_ERROR_INVALID_ARGUMENT); goto align_done;
+      }
+    }
     sumauma_alignment *r = NULL;
     sumauma_workspace *w;
     crpx_status status;
@@ -162,6 +173,7 @@ static PyObject *align_pair(PyObject *self, PyObject *args)
                                (Py_ssize_t)r->second_start, (Py_ssize_t)r->second_end, r->operations);
     sumauma_alignment_free(r);
   }
+align_done:
   PyMem_Free((void *)o.matrix.values);
   PyMem_Free((void *)a.embedding.values);
   PyMem_Free((void *)b.embedding.values);
@@ -233,71 +245,6 @@ done:
 /* Construct tuples only after returning to the interpreter. All native
    computation below uses private copies or immutable string/bytes objects. */
 static PyObject *rows_tuple(const double *data, size_t n, size_t d);
-
-static PyObject *greedy(PyObject *self, PyObject *args)
-{
-  (void)self;
-  PyObject *labels, *vectors, *result = NULL, *rows = NULL, *merges = NULL;
-  sumauma_options o = sumauma_options_default();
-  int retain;
-  PyObject *profiles = NULL;
-  if (!PyArg_ParseTuple(args, "O!Odddp:greedy", &PyTuple_Type, &labels, &vectors, &o.scoring.gap_open,
-                        &o.scoring.gap_extend, &o.cosine_offset, &retain)) return NULL;
-  Py_ssize_t n = PyTuple_GET_SIZE(labels);
-  if (vectors != Py_None && (!PyTuple_Check(vectors) || PyTuple_GET_SIZE(vectors) != n))
-    return error(CRPX_ERROR_INVALID_ARGUMENT);
-  sumauma_sequence *inputs = PyMem_Calloc((size_t)n, sizeof *inputs);
-  if (!inputs) return PyErr_NoMemory();
-  sumauma_greedy_result *r = NULL;
-  for (Py_ssize_t i = 0; i < n; ++i) {
-    if (!sequence(PyTuple_GET_ITEM(labels, i), 0, inputs + i)) goto done;
-    if (vectors != Py_None) {
-      if (!matrix(PyTuple_GET_ITEM(vectors, i), &inputs[i].embedding)) goto done;
-      if (!inputs[i].embedding.values) {
-        error(CRPX_ERROR_INVALID_ARGUMENT);
-        goto done;
-      }
-    }
-  }
-  crpx_status status;
-  Py_BEGIN_ALLOW_THREADS
-  status = retain ? sumauma_greedy_with_profiles(inputs, (size_t)n, &o, &r)
-                  : sumauma_greedy(inputs, (size_t)n, &o, &r);
-  Py_END_ALLOW_THREADS
-  if (status) {
-    error(status);
-    goto done;
-  }
-  rows = PyTuple_New(n);
-  merges = PyTuple_New(n - 1);
-  profiles = retain ? PyTuple_New(n - 1) : Py_NewRef(Py_None);
-  if (!rows || !merges || !profiles) goto done;
-  for (Py_ssize_t i = 0; i < n; ++i) {
-    PyObject *row = PyUnicode_FromString(r->rows[i]);
-    if (!row) goto done;
-    PyTuple_SET_ITEM(rows, i, row);
-    if (i == n - 1) break;
-    sumauma_merge m = r->merges[i];
-    PyObject *merge = Py_BuildValue("(nnds)", (Py_ssize_t)m.left, (Py_ssize_t)m.right, m.score, m.operations);
-    if (!merge) goto done;
-    PyTuple_SET_ITEM(merges, i, merge);
-    if (retain) {
-      sumauma_profile p = r->profiles[i];
-      PyObject *values = rows_tuple(p.values, p.rows, p.columns);
-      if (!values) goto done;
-      PyTuple_SET_ITEM(profiles, i, values);
-    }
-  }
-  result = PyTuple_Pack(3, rows, merges, profiles);
-done:
-  Py_XDECREF(profiles);
-  Py_XDECREF(rows);
-  Py_XDECREF(merges);
-  sumauma_greedy_free(r);
-  for (Py_ssize_t i = 0; i < n; ++i) PyMem_Free((void *)inputs[i].embedding.values);
-  PyMem_Free(inputs);
-  return result;
-}
 
 static PyObject *peaks(PyObject *self, PyObject *args)
 {
@@ -440,17 +387,29 @@ static PyObject *kmers(PyObject *self, PyObject *args)
 static PyObject *protein_matrix(PyObject *self, PyObject *args)
 {
   (void)self;
-  const char *model;
+  const char *model, *path = NULL;
   double distance, scores[400];
-  if (!PyArg_ParseTuple(args, "sd:protein_matrix", &model, &distance)) return NULL;
-  crpx_status status = sumauma_protein_matrix(model, distance, scores);
+  if (!PyArg_ParseTuple(args, "sd|z:protein_matrix", &model, &distance, &path)) return NULL;
+  crpx_status status = path ? sumauma_protein_matrix_read_paml(path, distance, scores)
+                            : sumauma_protein_matrix(model, distance, scores);
   if (status) return error(status);
   PyObject *rows = rows_tuple(scores, 20, 20);
   return rows ? Py_BuildValue("(sN)", SUMAUMA_PROTEIN_ALPHABET, rows) : NULL;
 }
 
+#include "_inference.c"
+#include "_context.c"
+#include "_profiles.c"
+
 static PyMethodDef methods[] = {
-  {"greedy", greedy, METH_VARARGS, "Build a greedy profile alignment and rooted merge tree."},
+  {"newick_leaves", newick_leaves, METH_VARARGS, "Read Newick leaf labels."},
+  {"protein_emissions", protein_emissions, METH_VARARGS, "Protein emissions at fixed distance."},
+  {"superpose_profiles", superpose_profiles, METH_VARARGS, "Superpose aligned coordinate profiles."},
+  SUMAUMA_INFERENCE_METHODS
+  SUMAUMA_CONTEXT_METHODS
+  {"greedy", greedy, METH_VARARGS, "Build a greedy profile alignment."},
+  {"align_profiles", align_profiles, METH_VARARGS, "Align and summarise ancestral profiles."},
+
   {"peaks", peaks, METH_VARARGS, "Find ungapped offsets by FFT."},
   {"transform", transform, METH_VARARGS, "Fit a codebook or sketch a matrix."},
   {"quantise", quantise, METH_VARARGS, "Encode vectors using a shared codebook."},

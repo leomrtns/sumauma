@@ -1,10 +1,16 @@
 /* SPDX-License-Identifier: MIT */
 #include <sumauma/features.h>
+#include <curupixa/affine.h>
+#include <curupixa/centroids.h>
 #include <curupixa/global/hash_functions_generators.h>
+#include <curupixa/numerics.h>
 #include <curupixa/rolling_hash.h>
+#include <curupixa/sketch.h>
+#include <curupixa/transforms.h>
 #include "unit.h"
 
 #include <float.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -20,45 +26,7 @@ static crpx_status units(sumauma_embedding x, double **out)
   if (status) return status;
   *out = malloc(x.rows * x.columns * sizeof(double));
   if (!*out) return CRPX_ERROR_ALLOCATION;
-  for (size_t i = 0; i < x.rows; ++i) {
-    size_t offset = i * x.columns;
-    status = unit_vector(x.values + offset, x.columns, *out + offset, 1);
-    if (status) return status;
-  }
-  return CRPX_OK;
-}
-
-/* Portable radix-2 transform. Reuse one twiddle table across coordinates
-   and defer scaling until we extract the non-circular lags. */
-typedef struct { double re, im; } wave;
-
-static void fft(wave *a, size_t n, const wave *roots, int inverse)
-{
-  for (size_t i = 1, j = 0; i < n; ++i) {
-    size_t bit = n >> 1;
-    while (j & bit) {
-      j ^= bit;
-      bit >>= 1;
-    }
-    j |= bit;
-    if (i < j) {
-      wave tmp = a[i];
-      a[i] = a[j];
-      a[j] = tmp;
-    }
-  }
-  for (size_t half = 1; half < n; half *= 2) {
-    size_t step = n / (2 * half);
-    for (size_t i = 0; i < n; i += 2 * half) {
-      for (size_t j = 0; j < half; ++j) {
-        wave r = roots[j * step], u = a[i + j], v = a[i + j + half];
-        if (inverse) r.im = -r.im;
-        double re = r.re * v.re - r.im * v.im, im = r.re * v.im + r.im * v.re;
-        a[i + j] = (wave){u.re + re, u.im + im};
-        a[i + j + half] = (wave){u.re - re, u.im - im};
-      }
-    }
-  }
+  return crpx_normalise_rows(x.values, x.rows, x.columns, *out);
 }
 
 static int higher(const void *first, const void *second)
@@ -78,40 +46,20 @@ crpx_status sumauma_peaks(sumauma_embedding x, sumauma_embedding y, double offse
   crpx_status status = validate(x);
   if (!status) status = validate(y);
   if (status) return CRPX_REPORT_STATUS(status);
-  size_t lags = x.rows + y.rows - 1, n = 1;
-  while (n < lags) n *= 2;
-  if (n > SIZE_MAX / (3 * sizeof(wave)) || lags > SIZE_MAX / sizeof(sumauma_peak) ||
+  size_t lags = x.rows + y.rows - 1;
+  if (lags > SIZE_MAX / sizeof(sumauma_peak) ||
       fabs(offset) > DBL_MAX / (2.0 * (double)lags)) return CRPX_REPORT_STATUS(CRPX_ERROR_OVERFLOW);
   double *a = NULL, *b = NULL;
-  wave *work = calloc(3 * n, sizeof(wave));
+  double *sums = malloc(lags * sizeof *sums);
   sumauma_peak *peaks = malloc(lags * sizeof *peaks);
-  if (!work || !peaks) status = CRPX_ERROR_ALLOCATION;
+  if (!sums || !peaks) status = CRPX_ERROR_ALLOCATION;
   if (!status) status = units(x, &a);
   if (!status) status = units(y, &b);
+  /* Curupixa chooses direct summation for small inputs and the FFT
+     otherwise. Non-circular lags start at 1 - x.rows in both cases. */
+  if (!status) status = crpx_cross_correlate(a, x.rows, b, y.rows, x.columns, NULL, sums);
   if (status) goto done;
 
-  wave *roots = work + n, *power = work + 2 * n;
-  for (size_t j = 0; j < n / 2; ++j) {
-    double angle = -6.2831853071795864769 * (double)j / (double)n;
-    roots[j] = (wave){cos(angle), sin(angle)};
-  }
-  for (size_t k = 0; k < x.columns; ++k) {
-    /* Pack two real signals into a single complex transform F = X + iY.
-       Hermitian symmetry gives X(t) and Y(t) from F(t) and conj(F(-t)).
-       Accumulate conj(X)*Y across features before the one inverse FFT. */
-    memset(work, 0, n * sizeof(wave));
-    for (size_t i = 0; i < x.rows; ++i) work[i].re = a[i * x.columns + k];
-    for (size_t i = 0; i < y.rows; ++i) work[i].im = b[i * y.columns + k];
-    fft(work, n, roots, 0);
-    for (size_t j = 0; j < n; ++j) {
-      wave u = work[j], v = work[(n - j) % n];
-      double xr = (u.re + v.re) * 0.5, xi = (u.im - v.im) * 0.5;
-      double yr = (u.im + v.im) * 0.5, yi = (v.re - u.re) * 0.5;
-      power[j].re += xr * yr + xi * yi;
-      power[j].im += xr * yi - xi * yr;
-    }
-  }
-  fft(power, n, roots, 1);
   size_t used = 0;
   for (size_t i = 0; i < lags; ++i) {
     ptrdiff_t lag = (ptrdiff_t)i - (ptrdiff_t)(x.rows - 1);
@@ -119,8 +67,7 @@ crpx_status sumauma_peaks(sumauma_embedding x, sumauma_embedding y, double offse
     size_t p = lag > 0 ? y.rows - (size_t)lag : y.rows;
     size_t length = m < p ? m : p;
     if (length < minimum) continue;
-    size_t index = lag < 0 ? n - (size_t)(-lag) : (size_t)lag;
-    double sum = power[index].re / (double)n;
+    double sum = sums[i];
     /* Cancellation in the inverse transform can nudge perfect matches
        outside the physical bounds, particularly at very short overlaps. */
     if (sum > (double)length) sum = (double)length;
@@ -129,9 +76,9 @@ crpx_status sumauma_peaks(sumauma_embedding x, sumauma_embedding y, double offse
     peaks[used++] = (sumauma_peak){lag, length, sum, score};
   }
   qsort(peaks, used, sizeof *peaks, higher);
-  /* Reuse transform scratch for the exclusion mask. Stop at the requested
+  /* Reuse the sums for the exclusion mask. Stop at the requested
      count. Each lag can be masked by at most two accepted neighbours. */
-  unsigned char *excluded = (unsigned char *)work;
+  unsigned char *excluded = (unsigned char *)sums;
   memset(excluded, 0, lags);
   *count = 0;
   for (size_t i = 0; i < used && *count < capacity; ++i) {
@@ -143,7 +90,7 @@ crpx_status sumauma_peaks(sumauma_embedding x, sumauma_embedding y, double offse
     memset(excluded + start, 1, stop - start);
   }
 done:
-  free(work);
+  free(sums);
   free(peaks);
   free(a);
   free(b);
@@ -182,69 +129,46 @@ static double dot(const double *x, const double *y, size_t d)
   return value;
 }
 
-static size_t nearest(const double *row, const double *centres, size_t states, size_t d)
-{
-  size_t best = 0;
-  double score = -INFINITY;
-  for (size_t c = 0; c < states; ++c) {
-    double s = dot(row, centres + c * d, d);
-    if (s > score) {
-      score = s;
-      best = c;
-    }
-  }
-  return best;
-}
-
 crpx_status sumauma_fit_codebook(sumauma_embedding x, size_t states, size_t iterations, double *out)
 {
   if (!states || states > 256 || states > x.rows || !iterations || !out)
     return CRPX_REPORT_STATUS(CRPX_ERROR_INVALID_ARGUMENT);
   double *data = NULL;
   crpx_status status = units(x, &data);
-  size_t d = x.columns;
-  double *sums = NULL, *best = NULL;
-  uint8_t *labels = NULL;
-  if (status) goto done;
-  sums = malloc(states * d * sizeof(double));
-  best = malloc(x.rows * sizeof(double));
-  labels = malloc(x.rows);
-  if (!sums || !best || !labels) {
-    status = CRPX_ERROR_ALLOCATION;
-    goto done;
+  size_t d = x.columns, seeds[256];
+  double *best = status ? NULL : malloc(x.rows * sizeof(double));
+  if (!best) {
+    free(data);
+    return CRPX_REPORT_STATUS(status ? status : CRPX_ERROR_ALLOCATION);
   }
-  /* Start at row zero, then choose the row least similar to its nearest
-     existing centre. Update that similarity incrementally for each seed. */
-  size_t next = 0;
-  for (size_t c = 0; c < states; ++c) {
-    memcpy(out + c * d, data + next * d, d * sizeof(double));
-    next = 0;
+  /* Keep the established deterministic farthest-first starts. Saturate
+     selected rows so that duplicate directions still yield distinct indices. */
+  seeds[0] = 0;
+  for (size_t c = 1; c < states; ++c) {
+    size_t next = 0;
     for (size_t i = 0; i < x.rows; ++i) {
-      double s = dot(data + i * d, out + c * d, d);
-      if (!c || s > best[i]) best[i] = s;
+      double similarity = dot(data + i * d, data + seeds[c - 1] * d, d);
+      if (c == 1 || similarity > best[i]) best[i] = similarity;
+      if (i == seeds[c - 1]) best[i] = INFINITY;
       if (best[i] < best[next]) next = i;
     }
+    seeds[c] = next;
   }
-  for (size_t t = 0; t < iterations; ++t) {
-    int changed = 0;
-    memset(sums, 0, states * d * sizeof(double));
-    for (size_t i = 0; i < x.rows; ++i) {
-      const double *row = data + i * d;
-      size_t c = nearest(row, out, states, d);
-      if (!t || labels[i] != c) changed = 1;
-      labels[i] = (uint8_t)c;
-      for (size_t j = 0; j < d; ++j) sums[c * d + j] += row[j];
-    }
-    if (!changed) break;
-    /* Retain the previous centre for empty or exactly cancelling clusters.
-       unit_vector validates before writing any coordinates. */
-    for (size_t c = 0; c < states; ++c) unit_vector(sums + c * d, d, out + c * d, 1);
-  }
-done:
-  free(sums);
+  /* Upstream performs its own stable unit scaling on the original data.
+     Release the normalised seed-selection scratch before fitting. */
   free(best);
-  free(labels);
   free(data);
+  crpx_centroid_options options;
+  crpx_centroid_options_init(&options);
+  options.method = CRPX_CENTROID_LLOYD;
+  options.metric = CRPX_CENTROID_SPHERICAL;
+  options.passes = iterations;
+  crpx_rng_stream stream;
+  crpx_rng_stream_init(&stream, 0, 0);
+  crpx_partition *fit = NULL;
+  status = crpx_centroids_fit(x.values, x.rows, d, states, seeds, &stream, &options, NULL, &fit);
+  if (!status) memcpy(out, fit->centres, states * d * sizeof(double));
+  crpx_partition_free(fit);
   return CRPX_REPORT_STATUS(status);
 }
 
@@ -252,19 +176,18 @@ crpx_status sumauma_quantise(sumauma_embedding x, sumauma_embedding centres, uin
 {
   if (!out || centres.rows > 256 || x.columns != centres.columns)
     return CRPX_REPORT_STATUS(CRPX_ERROR_INVALID_ARGUMENT);
-  double *book = NULL, *row = NULL;
   crpx_status status = validate(x);
-  if (!status) status = units(centres, &book);
-  if (!status) {
-    row = malloc(x.columns * sizeof(double));
-    if (!row) status = CRPX_ERROR_ALLOCATION;
-  }
-  for (size_t i = 0; !status && i < x.rows; ++i) {
-    status = unit_vector(x.values + i * x.columns, x.columns, row, 1);
-    if (!status) out[i] = (uint8_t)nearest(row, book, centres.rows, x.columns);
-  }
-  free(book);
-  free(row);
+  if (!status) status = validate(centres);
+  if (status) return CRPX_REPORT_STATUS(status);
+  if (x.rows > SIZE_MAX / sizeof(size_t)) return CRPX_REPORT_STATUS(CRPX_ERROR_OVERFLOW);
+  size_t *labels = malloc(x.rows * sizeof *labels);
+  if (!labels) return CRPX_REPORT_STATUS(CRPX_ERROR_ALLOCATION);
+  status = crpx_centroids_assign(x.values, x.rows, x.columns, centres.values, centres.rows,
+                                 CRPX_CENTROID_SPHERICAL, NULL, labels, NULL, NULL);
+  /* Every code fits because the public alphabet is capped at 256. */
+  if (!status)
+    for (size_t i = 0; i < x.rows; ++i) out[i] = (uint8_t)labels[i];
+  free(labels);
   return CRPX_REPORT_STATUS(status);
 }
 
@@ -306,5 +229,80 @@ crpx_status sumauma_kmers(const uint8_t *data, size_t length, size_t k, size_t *
     }
   }
   free(windows);
+  return CRPX_REPORT_STATUS(status);
+}
+
+/* Emit the leftmost minimum only when its position changes. Feed each
+   record to a fresh selector, so no word or window spans a boundary. */
+crpx_status sumauma_minimisers(const uint8_t *data, size_t length, size_t k, size_t width,
+                               size_t *out, size_t *count)
+{
+  if (!data || !length || !k || !width || !out || !count) return CRPX_REPORT_STATUS(CRPX_ERROR_INVALID_ARGUMENT);
+  *count = 0;
+  if (length < k || length - k + 1 < width) return CRPX_OK;
+  crpx_rolling_hash *hashes = NULL;
+  crpx_minimiser_window *selector = NULL;
+  crpx_status status = crpx_rolling_hash_new(k, 0, &hashes);
+  if (!status) status = crpx_rolling_hash_reset(hashes, data, length);
+  if (!status) status = crpx_minimiser_window_new(width, &selector);
+  for (size_t i = 0; !status && i <= length - k; ++i) {
+    uint64_t hash;
+    size_t position;
+    crpx_minimiser selected;
+    bool emitted;
+    status = crpx_rolling_hash_next(hashes, &hash, &position);
+    if (!status)
+      status = crpx_minimiser_window_add(selector, crpx_hashint_splitmix64(hash), position, &selected, &emitted);
+    if (!status && emitted) out[(*count)++] = selected.position;
+  }
+  crpx_rolling_hash_free(hashes);
+  crpx_minimiser_window_free(selector);
+  return CRPX_REPORT_STATUS(status);
+}
+
+/* Concatenation preserves direction and position relative to the centre.
+   Keep the centre in the same slot at both ends, padding beyond the unit. */
+crpx_status sumauma_context_windows(sumauma_embedding x, size_t radius, double *out)
+{
+  if (!out) return CRPX_REPORT_STATUS(CRPX_ERROR_INVALID_ARGUMENT);
+  crpx_status status = validate(x);
+  if (status) return CRPX_REPORT_STATUS(status);
+  size_t limit = SIZE_MAX / sizeof(double) / x.rows / x.columns;
+  if (radius > (limit - 1) / 2) return CRPX_REPORT_STATUS(CRPX_ERROR_OVERFLOW);
+  for (size_t i = 0; i < x.rows * x.columns; ++i)
+    if (!isfinite(x.values[i])) return CRPX_REPORT_STATUS(CRPX_ERROR_INVALID_ARGUMENT);
+  size_t width = (2 * radius + 1) * x.columns;
+  memset(out, 0, x.rows * width * sizeof *out);
+  for (size_t i = 0; i < x.rows; ++i) {
+    size_t left = i < radius ? i : radius;
+    size_t right = x.rows - i - 1 < radius ? x.rows - i - 1 : radius;
+    memcpy(out + i * width + (radius - left) * x.columns, x.values + (i - left) * x.columns,
+           (left + 1 + right) * x.columns * sizeof *out);
+  }
+  return CRPX_OK;
+}
+
+/* Only established correspondences enter the count matrix. State numbers
+   are arbitrary, so the labels here exist solely to preserve byte order. */
+crpx_status sumauma_pair_scores(size_t states, const uint8_t *first, const uint8_t *second, size_t length,
+                                double pseudocount, double *out)
+{
+  if (!states || states > 256 || !length || !first || !second || !out || !isfinite(pseudocount) || pseudocount <= 0)
+    return CRPX_REPORT_STATUS(CRPX_ERROR_INVALID_ARGUMENT);
+  double *counts = calloc(states * states, sizeof *counts);
+  if (!counts) return CRPX_REPORT_STATUS(CRPX_ERROR_ALLOCATION);
+  crpx_status status = crpx_pair_counts_add(states, first, second, length, NULL, true, counts);
+  char names[256][4];
+  const char *labels[256];
+  for (size_t i = 0; i < states; ++i) {
+    snprintf(names[i], sizeof names[i], "%u", (unsigned)i);
+    labels[i] = names[i];
+  }
+  crpx_score_matrix *scores = NULL;
+  if (!status)
+    status = crpx_score_matrix_new_from_pair_counts(states, labels, counts, pseudocount, log(2.0), &scores);
+  if (!status) memcpy(out, scores->scores, states * states * sizeof *out);
+  crpx_score_matrix_free(scores);
+  free(counts);
   return CRPX_REPORT_STATUS(status);
 }

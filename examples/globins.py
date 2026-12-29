@@ -5,6 +5,7 @@ Pass a file name such as build/globins4.sto to save the verified reference on
 first use or to use an existing copy offline. Add --fasta to prepare the
 four unaligned sequences for the native sumauma score command. Supply
 --store FILE.sma or --embeddings FILE.npz to evaluate residue vectors.
+For 3Di alone use --tracks AA.fa STATES.fa with the two ungapped tracks.
 See docs/alignment.md for the archive layout and the consistency statistic.
 
 HMMER's tutorial/globins4.sto contains four rows from the structural alignment
@@ -226,6 +227,13 @@ def run(args):
         vectors, states = load_store(args.store, sequences)
     elif args.embeddings:
         vectors = load_vectors(args.embeddings, rows)
+    elif args.tracks:
+        from sumauma.io import read_paired
+
+        tracks = read_paired(*args.tracks)
+        if {k: row.sequence.upper() for k, row in tracks.items()} != sequences:
+            raise ValueError("track identifiers or amino acid sequences differ from the reference")
+        states = {k: row.three_di.upper() for k, row in tracks.items()}
 
     print("method\tfirst\tsecond\tshared\treference\tpredicted\trecall\tprecision")
     evaluate(rows, "identity", lambda a, b: align_path(sequences[a], sequences[b]).pairs())
@@ -253,6 +261,8 @@ if __name__ == "__main__":
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--embeddings", type=Path, help="NumPy archive of residue vectors")
     source.add_argument("--store", type=Path, help="sumauma representation store with optional 3Di states")
+    source.add_argument("--tracks", type=Path, nargs=2, metavar=("AA", "STATES"),
+                        help="paired unaligned amino acid and 3Di FASTA")
     source.add_argument("--fasta", action="store_true", help="write unaligned FASTA instead of evaluating")
     parser.add_argument("--quantised", action="store_true", help="compare code alignments with full local paths")
     parser.add_argument("--fft", action="store_true", help="compare FFT-selected bands with full local paths")

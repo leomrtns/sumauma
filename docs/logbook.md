@@ -82,3 +82,35 @@ A second diagnostic used synthetic noisy letter features on the four real globin
 ## Model and storage checks
 
 The [store](store.md) round-trip tests exercise identifier lookup, cross-language agreement, source sequences, optional state tracks, checksums and incomplete writes. The optional inference tests check residue mapping and special tokens. Separate CPU runs with small randomly initialised ESM and T5 networks used the Transformers implementations, intermediate and final layers, constrained decoding and the globin inputs. The pretrained checkpoints could not be fetched from this environment. No biological performance is inferred from random model weights.
+
+## Can Curupixá replace the private FFT?
+
+Curupixá [`cae3de5`](https://github.com/leomrtns/curupixa/tree/cae3de50166f186f309c66209a2f6d45f7e893b8) exposes `crpx_cross_correlate` with the same lag convention. In a temporary copy of Sumaúma `4f685b2`, pass the two unit-row matrices to this routine with a null workspace and read lag `k` from index `m−1+k`, where `m` is the first length. Keep score clipping, overlap correction, ranking and suppression unchanged. All seven CTest suites passed on the baseline and the trial build. The trial also checked every lag against direct summation for additional shapes (17, 29, 3), (100, 23, 8) and (33, 65, 1). These exercise the FFT beyond the direct-summation thresholds.
+
+For a separate check, fill contiguous double matrices in row order with successive draws from Python 3.12 `Random(26).uniform(-1, 1)`, first input then second, for shapes (11, 13, 16), (144, 153, 16), (2048, 2215, 16) and (2048, 2215, 128) in order. Across 8,843 lags, the maximum absolute change in cosine sum was 4.45 × 10⁻¹⁶ or less. The top three lags agreed for each pair. Timing varied by shape. This supports a compatibility trial, with no general speed or energy claim. This trial preceded the migration described below.
+
+## What transfers from Bayesian imaging?
+
+[Bayesian Anything Model](https://bayesian-anything-model.github.io/) learns to sample possible latent images given an observation, an instrument operator and a noise level. The [paper](https://arxiv.org/abs/2609.39660v1) concerns imaging inverse problems. The transferable idea is to specify how information was lost and quantify uncertainty in reconstructions. A learned image prior has no established validity for homologous residues or Raman spectra.
+
+In alignment, many paths can explain the same observations. Begin with explicit transition and emission probabilities and sum over paths in a pair hidden Markov model. A cosine score or a softmax over greedy merge scores alone supplies no calibrated posterior. For Raman data a small learned spectral basis with a Gaussian prior on coefficients and a calibrated linear instrument model permits direct conditional means and covariances. Test the noise assumption on replicates and report failures under instrument changes. Narrow bands or strong smoothing can hide uncertainty by excluding real alternatives.
+
+## Adoption of current Curupixá APIs
+
+The implementation uses upstream `ed2d5fa2401c7949c4badfae1a42c54c36e7d6a9`. FFT, PCA, spherical centroids, minimisers and paired-count scores use public Core APIs. Sumaúma retains normalisation, overlap correction and band proposals. Protein model construction, transitions and SVD use current names.
+
+Global vector and local alignment use upstream affine modes. Global letters retain the specialised kernel after a controlled benchmark of 256 targets, five repeats, GCC 14.2 Release and CPython 3.12. Retained traceback and scoring took 48.2 and 24.0 ms. Forced upstream separated global byte-table mode took 228.2 and 194.8 ms. Both produced score sum −25,543. Of 256 paths, 67 differed at ties. AAB against A with gap costs 1/1 scored zero with MDD versus DMD. The measured specialisation is retained.
+
+Semi-global compatibility also matters. A against B with match 2, mismatch −5 and gaps 1/1 gives D and −1 in upstream FIT_SEPARATED, fitting an empty target interval. Sumaúma gives M and −5. No silent convention change was made.
+
+## Four profile methods and structural summaries
+
+The [profile guide](greedy.md#observations) records ten held-out simulated histories and HMMER/FoldMason comparisons. Refinement increased true pair recovery but reduced true-split recovery in the pooled simulations. In the FoldMason amino-acid example it improved its own score while reducing reference agreement. Evaluate alignment quality and topology independently.
+
+Coordinate summaries use Kabsch rigid least squares through Curupixá SVD, retaining occupied means, fractions and trace variance along merge paths and rejecting rank-deficient fits. An average of aligned observed coordinates is descriptive. It has no evolutionary structure model or guarantee of foldability.
+
+## Cheap operator-conditioned inference
+
+Pair-HMM inference marginalises alignments and reuses Curupixá protein transitions at a supplied branch length. This is established probabilistic alignment, independent of BAM. The Gaussian inverse reuses a prepared gain for a known operator and noise and draws a joint posterior by affine transport of standard normals. A learned PCA basis reduces dimension. Conditional uncertainty excludes basis-fitting error and discarded components.
+
+The [Raman experiment](models.md#raman-registration) fixes rank three with eight training acquisitions and four test acquisitions. The training mean beat the learned inverse, and conditional intervals undercovered the known test signal after simulated degradation. These failures are retained alongside the favourable smooth-basis example. The CC0 spectra and image are fetched on request. No energy or general accuracy claim is made.

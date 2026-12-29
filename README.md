@@ -2,7 +2,7 @@
 
 # Sumaúma
 
-Sumaúma aligns biological sequences and ordered vectors, including residue embeddings from protein language models. Use the same C engine to compare amino acids, 3Di structural states and learned representations. Python can pass numerical arrays directly. Precomputed inputs need no model runtime or external aligner.
+Sumaúma provides evolutionary genomics signal processing using learned representations. It aligns biological sequences and ordered vectors, including structural alphabets, compact contextual features and residue embeddings. Ordinary analysis runs on a CPU. Use the same C engine to compare amino acids, 3Di structural states and learned representations. Python can pass numerical arrays directly. Precomputed inputs need no model runtime or external aligner.
 
 An experimental [greedy multiple alignment](docs/greedy.md) builds a rooted merge tree while aligning a family. Each new parent is compared with all surviving profiles. The method can retain differently sized ancestral profiles and propagates gaps back to the leaves. The tree records merge order, without estimates of branch lengths or biological rooting.
 
@@ -47,6 +47,18 @@ python3 examples/globins.py build/globins4.sto --store build/globins.sma --fft -
 ```
 
 The example compares [FFT-selected bands and discrete codes](docs/features.md) with full local alignment. It reports how many aligned pairs each approximation retains. Both can miss correspondences. Use the unrestricted engine to verify conclusions.
+
+## Compact representations and uncertainty
+
+[Local context models](docs/features.md) learn a shared basis and discrete alphabet on training families. Each evolutionary unit retains gene, isoform and domain coordinates. The [profile experiment](docs/greedy.md) compares a fixed guide, greedy rescoring, variance-aware profiles and refinement, with optional rigid summaries of aligned coordinates.
+
+[Probabilistic inference](docs/inference.md) supplies pair-HMM correspondence probabilities, reuses Curupixá protein transitions at a given branch length and prepares small Gaussian inverse models. The [Raman example](docs/models.md#raman-registration) downloads checksum-verified CC0 spectra and a spatial image on request.
+
+```sh
+PYTHONPATH=build/python python3 examples/profiles.py --globins build/globins4.sto --simulations 3
+python3 -m pip install '.[raman]'
+PYTHONPATH=build/python python3 examples/raman.py build/raman --download
+```
 
 ## Interfaces
 

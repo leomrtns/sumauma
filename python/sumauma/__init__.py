@@ -4,7 +4,16 @@ from itertools import combinations, islice
 from typing import NamedTuple
 
 from . import _native
-from ._native import protein_matrix
+def protein_matrix(model, distance, *, path=None):
+    """Natural log odds from Curupixa or an explicit 20-state PAML file."""
+    if path is None and model in ("jtt", "dayhoff"):
+        from pathlib import Path
+        packaged = Path(__file__).with_name("matrices") / (model.upper() + ".dat")
+        if packaged.exists():
+            path = str(packaged)
+    from os import fspath
+    return _native.protein_matrix(model, distance, None if path is None else fspath(path))
+
 
 
 class Alignment(NamedTuple):
@@ -227,9 +236,9 @@ def quantise(matrix, centres):
     return _native.quantise(matrix, centres)
 
 
-def align_codes(first, second, **options):
+def align_codes(first, second, *, scores=None, **options):
     """Align two code strings (bytes). Return spans and path with unlabelled rows."""
-    raw, *path = _native.align(None, None, None, None, None, None, _options(**options), None, (first, second))
+    raw, *path = _native.align(None, None, None, None, None, None, _options(**options), None, (first, second, scores))
     return AlignmentPath(Alignment(*raw), *path)
 
 
@@ -247,7 +256,7 @@ def dayhoff6(sequence):
         raise ValueError(f"non-canonical amino acid {exc.args[0]!r}") from None
 
 
-def candidate_pairs(codes, *, k=5, sample=32, max_frequency=64, minimum=1):
+def candidate_pairs(codes, *, k=5, sample=32, max_frequency=64, minimum=1, window=None):
     """Return (i, j, hits) sorted by indices for sequences sharing sampled byte k-mers.
 
     Count distinct exact matches, skipping keys found in more than
@@ -257,7 +266,9 @@ def candidate_pairs(codes, *, k=5, sample=32, max_frequency=64, minimum=1):
         raise ValueError("expected positive k, sample, minimum and max_frequency >= 2")
     index = {}
     for i, data in enumerate(codes):
-        for key in _native.kmers(data, k, sample):
+        words = (_native.kmers(data, k, sample) if window is None
+                 else {data[j:j+k] for j in _native.minimisers(data, k, window)})
+        for key in words:
             bucket = index.setdefault(key, [])
             # A single extra entry marks a key for exclusion. Compare the
             # actual byte strings so hash collisions never count as hits.
@@ -300,3 +311,5 @@ def project(reference, query, **options):
             row.append("-" if op == "D" else query[j])
         j += op != "D"
     return Projection("".join(row), tuple(insertions))
+
+from .inference import GaussianInverse, posterior_linear_gaussian

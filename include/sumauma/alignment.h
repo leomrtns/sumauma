@@ -54,7 +54,7 @@ typedef struct {
 typedef struct {
   sumauma_scoring scoring;
   sumauma_mode mode;
-  sumauma_matrix matrix; /* For letters or 3Di only. */
+  sumauma_matrix matrix; /* Labelled letters/3Di, or raw byte table in align_codes. */
   double cosine_offset;  /* Subtracted per paired vector, zero for letters. */
 } sumauma_options;
 
@@ -65,6 +65,11 @@ sumauma_options sumauma_options_default(void); /* Global, identity or cosine. */
    "lg", "wag", "jtt", "dayhoff". Distance is positive, in expected changes
    per residue. Writes only on success. Core-only builds return UNSUPPORTED. */
 crpx_status sumauma_protein_matrix(const char *model, double distance, double values[400]);
+
+/* As above, reading a 20-state PAML exchangeability and frequency
+   file explicitly. The file must use SUMAUMA_PROTEIN_ALPHABET order.
+   The caller owns the path. No process-wide settings are changed. */
+crpx_status sumauma_protein_matrix_read_paml(const char *path, double distance, double values[400]);
 
 /* Owned, NUL-terminated rows with '-' for gaps. State rows are NULL unless
    three_di was supplied. Unlabelled vector inputs yield NULL residue rows.
@@ -100,7 +105,8 @@ crpx_status sumauma_align_band(sumauma_workspace *workspace, const sumauma_seque
                                ptrdiff_t lag, size_t radius, sumauma_alignment **out);
 
 /* Align two nonempty byte arrays by exact code equality in any mode. All
-   256 values including zero are data. Supply no matrix or cosine offset.
+   256 values including zero are data. Supply no cosine offset. For a score table use matrix={NULL,values,width}
+   with 1..256 rows in byte order. Otherwise use identity scores.
    Returns a path and spans with NULL residue rows, as for unlabelled vectors. */
 crpx_status sumauma_align_codes(sumauma_workspace *workspace, const uint8_t *first, size_t m,
                                 const uint8_t *second, size_t n, const sumauma_options *options,
