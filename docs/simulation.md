@@ -60,7 +60,7 @@ A site receives a globally unique identifier at birth and keeps it through subst
 
 `max_events` bounds all uniformisation and indel proposals, including self transitions, across the tree. `max_sites` bounds all sites ever born, including root sites, rather than the largest extant sequence. Both default to one million. Exceeding either bound raises an error without returning a truncated simulation. Overflow and an event clock unable to advance are also errors. Writing uses a fresh directory and may leave partial files on an I/O or format error. The API does not overwrite an existing result.
 
-The Python engine is intended for small reference experiments. It stores full histories and uses lists for site edits and global insertion ordering. An edit or anchor search can cost linear time in historical sequence length. It is not a high-throughput replacement for INDELible. Continuous-vector models and more efficient history data structures remain independent future work.
+The Python engine is intended for small reference experiments. It stores full histories and uses lists for site edits and global insertion ordering. An edit or anchor search can cost linear time in historical sequence length. It is not a high-throughput replacement for INDELible. Production simulation is planned as a native C implementation with optional history retention, streamed outputs and independently measured time and memory limits. Python will remain available as a readable reference. Continuous-vector models and more efficient history data structures remain independent future work.
 
 ## External validation and timing
 
