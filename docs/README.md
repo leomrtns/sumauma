@@ -7,7 +7,7 @@ Sumaúma aligns pairs and scores batches of symbol or vector sequences. Read [Pa
 - [Probabilistic inference](inference.md) describes alignment uncertainty and compact Gaussian inverse models.
 - [ESM-2 and ProstT5](models.md) describes optional inference. Install with `python -m pip install '.[models]'` only when generating representations.
 
-The installed headers are [alignment.h](../include/sumauma/alignment.h), [greedy.h](../include/sumauma/greedy.h), [features.h](../include/sumauma/features.h) [store.h](../include/sumauma/store.h) and [inference.h](../include/sumauma/inference.h).
+The installed headers are [alignment.h](../include/sumauma/alignment.h), [greedy.h](../include/sumauma/greedy.h), [features.h](../include/sumauma/features.h), [store.h](../include/sumauma/store.h) and [inference.h](../include/sumauma/inference.h).
 
 ## Native build
 
@@ -27,7 +27,7 @@ The output should contain `MKT` and `M-T` with a score of 1. For multi-configura
 
 The library uses `curupixa::core` for status handling, hashing and rolling byte windows. Both the CLI and the built-in protein models need `curupixa::phylogenetics`. CLI builds always provide protein models. Without the CLI, `SUMAUMA_PROTEIN_MODELS` defaults to the value of `SUMAUMA_BUILD_PYTHON` on first configuration. Set both `-DSUMAUMA_BUILD_CLI=OFF` and `-DSUMAUMA_PROTEIN_MODELS=OFF` to use only Curupixá core while retaining custom matrices, vector scoring and optional Python support. The build supports four ways to supply these targets.
 
-- By default, CMake fetches the current `origin/main` of [Curupixá](https://github.com/leomrtns/curupixa) and builds the necessary components. A later configuration may fetch a newer revision. Record `git -C build/_deps/curupixa-src rev-parse HEAD` with reproducible analyses.
+- By default, CMake fetches the exact tested [Curupixá](https://github.com/leomrtns/curupixa) revision recorded in `SUMAUMA_CURUPIXA_REF` in the root CMake file. To evaluate upstream main, configure a separate build with `-DSUMAUMA_CURUPIXA_REF=origin/main`. An existing build cache keeps its selected revision. Record `git -C build/_deps/curupixa-src rev-parse HEAD` with experiments. The reference option affects FetchContent only. Source overrides, installed packages and parent-provided targets retain their own revision choices.
 - Use `-DFETCHCONTENT_SOURCE_DIR_CURUPIXA=/absolute/path/to/curupixa` for an existing checkout. This allows offline compilation against a chosen revision.
 - Use `-DCURUPIXA_USE_SYSTEM=ON -DCMAKE_PREFIX_PATH=/path/to/prefix` for an installed CMake package. Use a separate build directory when changing the dependency source. Curupixá 0.6.0 was used for the first build.
 - A parent project can provide the targets before `add_subdirectory(sumauma)`. The CLI, Python and installation rules are off by default in this case.

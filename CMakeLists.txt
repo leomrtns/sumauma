@@ -15,6 +15,10 @@ endif()
 # Protein log odds and the FASTA reader use the same optional component.
 option(SUMAUMA_PROTEIN_MODELS "Enable Curupixa protein matrices without the CLI" ${SUMAUMA_BUILD_PYTHON})
 option(CURUPIXA_USE_SYSTEM "Find a preinstalled Curupixa package" OFF)
+# Keep past Sumauma revisions reproducible. Developers can explicitly select
+# origin/main to assess upstream changes without editing this tested default.
+set(SUMAUMA_CURUPIXA_REF "ed2d5fa2401c7949c4badfae1a42c54c36e7d6a9" CACHE STRING
+  "Curupixa Git revision used by FetchContent")
 set(sumauma_components core)
 set(sumauma_dependency core)
 if(SUMAUMA_BUILD_CLI OR SUMAUMA_PROTEIN_MODELS)
@@ -45,7 +49,7 @@ if(NOT TARGET curupixa::core)
     endif()
     FetchContent_Declare(curupixa
       GIT_REPOSITORY https://github.com/leomrtns/curupixa.git
-      GIT_TAG origin/main GIT_SHALLOW TRUE)
+      GIT_TAG "${SUMAUMA_CURUPIXA_REF}")
     FetchContent_MakeAvailable(curupixa)
   endif()
 endif()

@@ -10,7 +10,7 @@ Choose global alignment for whole sequences, local alignment for shared regions 
 
 ## Try the example
 
-Use a C17 compiler, CMake 3.21 or later and Git. The first configuration fetches [Curupixá](https://github.com/leomrtns/curupixa) from its main branch.
+Use a C17 compiler, CMake 3.21 or later and Git. The first configuration fetches [Curupixá](https://github.com/leomrtns/curupixa) at the tested revision recorded in CMake.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
