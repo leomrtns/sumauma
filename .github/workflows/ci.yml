@@ -8,6 +8,7 @@ permissions:
 jobs:
   native:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
         shared: ['OFF', 'ON']
@@ -21,7 +22,18 @@ jobs:
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSUMAUMA_BUILD_PYTHON=ON -DBUILD_SHARED_LIBS=${{ matrix.shared }}
           cmake --build build --parallel 4
-          ctest --test-dir build --output-on-failure
+          python - <<'PYTEST'
+          import subprocess
+          result = subprocess.run(
+              ["ctest", "--test-dir", "build", "--output-on-failure"],
+              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+          )
+          print(result.stdout)
+          if result.returncode:
+              diagnostic = result.stdout.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print("::error title=CTest failure::" + diagnostic)
+          raise SystemExit(result.returncode)
+          PYTEST
       - name: Test installed C package and CLI
         run: |
           cmake --install build --prefix "$PWD/build/prefix"
