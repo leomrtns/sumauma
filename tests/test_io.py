@@ -127,7 +127,7 @@ class StructuralIO(unittest.TestCase):
                 rows = io.foldseek_tracks(self.aa, target, model=model, weights=weights)
             self.assertEqual(rows, io.read_paired(self.aa, self.ss))
             commands = [call.args for call in run.call_args_list]
-            self.assertEqual(commands[2][-2:], ("--" + model.lower() + "-model", weights))
+            self.assertEqual(commands[2][-2:], ("--" + model.lower() + "-model", weights.resolve()))
             self.assertEqual(any(c[1] == "profile2consensus" for c in commands), model == "ModernProst")
             self.assertEqual(json.loads((target / "manifest.json").read_text())["model"], model)
 
