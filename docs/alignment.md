@@ -139,11 +139,11 @@ assert [(i, query[start:end]) for i, start, end in insertions] == [(0, "t"), (1,
 
 ## Globin example
 
-[The example](../examples/globins.py) retrieves four aligned globins from a pinned HMMER tutorial revision. It checks SHA-256 before parsing the original Stockholm file and uses an existing verified copy offline. A missing file is downloaded from `raw.githubusercontent.com`. If necessary, download [that revision](https://raw.githubusercontent.com/EddyRivasLab/hmmer/9acd8b6758a0ca5d21db6d167e0277484341929b/tutorial/globins4.sto) separately.
+[The example](../benchmarks/globins.py) retrieves four aligned globins from a pinned HMMER tutorial revision. It checks SHA-256 before parsing the original Stockholm file and uses an existing verified copy offline. A missing file is downloaded from `raw.githubusercontent.com`. If necessary, download [that revision](https://raw.githubusercontent.com/EddyRivasLab/hmmer/9acd8b6758a0ca5d21db6d167e0277484341929b/tutorial/globins4.sto) separately.
 
 ```sh
-python examples/globins.py build/globins4.sto
-python examples/globins.py --fasta build/globins4.sto > build/globins.faa
+python benchmarks/globins.py build/globins4.sto
+python benchmarks/globins.py --fasta build/globins4.sto > build/globins.faa
 build/sumauma score --model lg --distance 0.5 build/globins.faa
 ```
 
@@ -158,8 +158,8 @@ For each unordered pair A and B, the script also maps residues through each thir
 Use [the optional encoders](models.md) on the exported FASTA or supply a matching [store](store.md). The following comparisons require no model runtime once the store exists.
 
 ```sh
-python examples/globins.py build/globins4.sto --store build/globins.sma
-python examples/globins.py build/globins4.sto --store build/globins.sma --quantised --fft
+python benchmarks/globins.py build/globins4.sto --store build/globins.sma
+python benchmarks/globins.py build/globins4.sto --store build/globins.sma --quantised --fft
 ```
 
 The script checks each identifier and exact ungapped sequence and reports provenance to standard error. It compares independent global cosine alignments with the projections of a greedy alignment of the same vectors. A store with 3Di states also adds a state-identity comparison. Supply states for all four proteins or none.

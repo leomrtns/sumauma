@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "datasets": {
+    "globins": {
+      "kind": "download",
+      "filename": "globins4.sto",
+      "url": "https://raw.githubusercontent.com/EddyRivasLab/hmmer/9acd8b6758a0ca5d21db6d167e0277484341929b/tutorial/globins4.sto",
+      "revision": "9acd8b6758a0ca5d21db6d167e0277484341929b",
+      "sha256": "8ebe534e622a992224c48f7c166accdf68a0aabfaed26c915932d56434656a85",
+      "licence": "HMMER source BSD-3-Clause; underlying published alignment has no separately verified redistribution grant here",
+      "citation": "Bashford, Chothia and Lesk (1987), J. Mol. Biol. 196, 199–216; HMMER tutorial",
+      "role": "Single-family structural correspondence reference, not independent family replicates",
+      "size": 863
+    },
+    "raman-points": {
+      "kind": "download",
+      "filename": "raman-spectra.ptir",
+      "url": "https://raw.githubusercontent.com/photothermal/ptir5-reference-data/44107e03c785c5e7f22e56ed3981fac0d9a625ec/real-world/raman-spectra.ptir",
+      "revision": "44107e03c785c5e7f22e56ed3981fac0d9a625ec",
+      "size": 206624,
+      "sha256": "35ecc0d68315e3212dd8b9ab6e238cb9fa47f9b20469ab9b3a7cd2cda6ad9dfe",
+      "licence": "CC0-1.0",
+      "citation": "Photothermal Spectroscopy Corp., PTIR5 reference data",
+      "role": "Twelve measured Raman spectra; degradation and noise in the benchmark are synthetic"
+    },
+    "raman-image": {
+      "kind": "download",
+      "filename": "optir-raman-hyperspectral.ptir",
+      "url": "https://raw.githubusercontent.com/photothermal/ptir5-reference-data/44107e03c785c5e7f22e56ed3981fac0d9a625ec/real-world/optir-raman-hyperspectral.ptir",
+      "revision": "44107e03c785c5e7f22e56ed3981fac0d9a625ec",
+      "size": 33507192,
+      "sha256": "4345e9affb49eb2727591bfef64c3909c547c7bc6cde7f9d29619b7e7630bd6c",
+      "licence": "CC0-1.0",
+      "citation": "Photothermal Spectroscopy Corp., PTIR5 reference data",
+      "role": "Spatially varying 51 by 51 Raman image; no independent shift calibration"
+    },
+    "pair-fixtures": {
+      "kind": "authored",
+      "paths": [
+        "examples/pair.faa",
+        "examples/pair.3di.fasta"
+      ],
+      "licence": "MIT",
+      "citation": "Sumaúma repository",
+      "role": "Handwritten toy labels for API and CLI checks; 3Di strings are illustrative, not structure predictions"
+    },
+    "synthetic-alignment": {
+      "kind": "generated",
+      "generator": "benchmarks/benchmark.py",
+      "licence": "MIT",
+      "citation": "Sumaúma repository",
+      "role": "Seeded repeated feature pool and insertion controls; not biological validation"
+    },
+    "legacy-profiles": {
+      "kind": "generated",
+      "generator": "benchmarks/profiles.py",
+      "licence": "MIT",
+      "citation": "Sumaúma repository",
+      "role": "Frozen Bernoulli stress generator with train/validation/test seed classes; no branch-length model"
+    },
+    "ctmc-families": {
+      "kind": "generated",
+      "generator": "benchmarks/simulator.py",
+      "licence": "MIT",
+      "citation": "Fletcher and Yang (2009), INDELible, doi:10.1093/molbev/msp098; Sumaúma simulator",
+      "role": "Explicit finite-state substitution and indel histories; configuration and seeds recorded in results.json"
+    },
+    "external-representations": {
+      "kind": "user-supplied",
+      "licence": "Source-specific; not covered by the Sumaúma code licence",
+      "citation": "Original model, structure or database publication",
+      "role": "ESM/ProstT5 features, Foldseek/FoldMason files and reference databases require per-input manifests; see docs/data.md"
+    },
+    "artwork": {
+      "kind": "derived",
+      "paths": [
+        "assets/"
+      ],
+      "sources": [
+        "https://www.flickr.com/photos/britishlibrary/11065193693",
+        "https://www.flickr.com/photos/britishlibrary/11221960155"
+      ],
+      "licence": "Public-domain source images; see README artwork attribution",
+      "citation": "Wernicke (1863), Disquisitiones; Brown (1893), Our Earth and its Story",
+      "role": "Repository artwork; not scientific input"
+    },
+    "indelible-reference": {
+      "kind": "external-tool",
+      "sources": [
+        "https://github.com/matsengrp/indelible/tree/658b700f4abcdae129ec305f35617f6af7343702"
+      ],
+      "revision": "658b700f4abcdae129ec305f35617f6af7343702",
+      "licence": "GPL-3.0; external executable is not bundled",
+      "citation": "Fletcher and Yang (2009), doi:10.1093/molbev/msp098",
+      "role": "Optional independent simulator; local executable SHA-256 and supplied revision are recorded by benchmarks/simulator.py"
+    },
+    "foldseek-example-structures": {
+      "kind": "user-supplied",
+      "sources": [
+        "https://github.com/steineggerlab/foldseek/tree/1eb9f2fc3973b439daf66d7dc9ededfbcebf62b3/example"
+      ],
+      "revision": "1eb9f2fc3973b439daf66d7dc9ededfbcebf62b3",
+      "licence": "Check upstream dataset terms separately from GPL-3.0 tool code; no payload is redistributed",
+      "citation": "Original structural records and Foldseek example collection",
+      "role": "Previously tested three-domain structural adapter example; per-file checksums belong in generated adapter manifests"
+    }
+  }
+}

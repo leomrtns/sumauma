@@ -166,12 +166,12 @@ Each pair comparison optimises its own affine objective. The overall method is g
 
 ## Reproducing comparisons
 
-[examples/profiles.py](../examples/profiles.py) runs the four approaches with identical costs. The first command fetches or reuses the [verified HMMER globin alignment](alignment.md#globin-example). The second runs offline. Use `--store` for matched globin vectors and optional states, or include an external [FoldMason](https://github.com/steineggerlab/foldmason) alignment for a separate comparison. Supplying only `--foldmason` as an empirical source skips the globin download. The prefix identifies the corresponding `_aa.fa`, `_3di.fa` and `.nw` files. Supply `--source` to check these against the unaligned inputs. The imported alignment is a comparator. Its guide tree supplies no independent evolutionary truth.
+[benchmarks/profiles.py](../benchmarks/profiles.py) runs the four approaches with identical costs. The first command fetches or reuses the [verified HMMER globin alignment](alignment.md#globin-example). The second runs offline. Use `--store` for matched globin vectors and optional states, or include an external [FoldMason](https://github.com/steineggerlab/foldmason) alignment for a separate comparison. Supplying only `--foldmason` as an empirical source skips the globin download. The prefix identifies the corresponding `_aa.fa`, `_3di.fa` and `.nw` files. Supply `--source` to check these against the unaligned inputs. The imported alignment is a comparator. Its guide tree supplies no independent evolutionary truth.
 
 ```sh
-PYTHONPATH=build/python python examples/profiles.py --globins build/globins4.sto > build/profiles.tsv
-PYTHONPATH=build/python python examples/profiles.py --synthetic-only --simulations 10 --replicates 3
-PYTHONPATH=build/python python examples/profiles.py --globins build/globins4.sto \
+PYTHONPATH=build/python python benchmarks/profiles.py --globins build/globins4.sto > build/profiles.tsv
+PYTHONPATH=build/python python benchmarks/profiles.py --synthetic-only --simulations 10 --replicates 3
+PYTHONPATH=build/python python benchmarks/profiles.py --globins build/globins4.sto \
   --foldmason build/msa --source build/db_aa.fa build/db_3di.fa --simulations 0
 ```
 

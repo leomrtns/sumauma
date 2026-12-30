@@ -6,6 +6,7 @@
 - [Protein models and Raman](models.md)
 - [Probabilistic inference](inference.md)
 - [Sequence simulation](simulation.md)
+- [Benchmarks and data](data.md)
 - Development
   - [Handover and roadmap](developer.md)
   - [Research logbook](logbook.md)

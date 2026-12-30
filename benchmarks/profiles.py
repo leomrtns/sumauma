@@ -1,6 +1,6 @@
 """Compare four progressive methods on verified globins and simulated histories.
 
-Run PYTHONPATH=build/python python examples/profiles.py --globins build/globins4.sto
+Run PYTHONPATH=build/python python benchmarks/profiles.py --globins build/globins4.sto
 or add --synthetic-only for a network-free test. See docs/greedy.md for
 the estimands, units, seeds, resampling procedure and structural inputs.
 """

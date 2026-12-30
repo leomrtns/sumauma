@@ -62,3 +62,23 @@ A normal CMake prefix installation with Python enabled places the package under 
 ## Working on the project
 
 The [handover and roadmap](developer.md) describe the current scope and next experiments. The [research logbook](logbook.md) records decisions and evidence. The manual is readable as Markdown or through Docsify. To serve it locally, run `python -m http.server --directory docs` from the repository root. Rendering the Docsify site requires access to jsDelivr.
+
+## Version and citation metadata
+
+`project(sumauma VERSION ...)` in `CMakeLists.txt` is the authoritative software version. Scikit-build reads it directly to produce Python package metadata, including wheels built from a source archive without Git. The committed citation is a synchronised derivative so GitHub can display it. CFF's `cff-version` describes its metadata schema and must not follow software releases. Binary-format versions and historical benchmark versions are also independent.
+
+After editing the CMake version, synchronise and check the citation.
+
+```sh
+python3 cmake/release.py --write
+python3 cmake/release.py --check
+```
+
+For an actual release, supply its real date and verify the intended tag before committing the metadata. The helper neither creates the tag nor publishes anything.
+
+```sh
+python3 cmake/release.py --write --date YYYY-MM-DD
+python3 cmake/release.py --check --tag vMAJOR.MINOR.PATCH
+```
+
+Replace the placeholders with the actual date and version. When the version changes without a supplied release date, the helper removes the previous date rather than carrying it into a new development snapshot. The present citation deliberately has no release date because no matching formal GitHub release has been recorded. Author identity and other human-authored citation fields are preserved. CI checks version agreement and validates the CFF schema, and validates tag agreement for tag builds. Documentation links to this metadata rather than repeating a current version throughout the manual. Historical results remain labelled with the software and dependency revisions actually tested.

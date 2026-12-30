@@ -9,7 +9,7 @@ In a Python environment with a suitable [PyTorch distribution](https://pytorch.o
 ```sh
 python -m pip install '.[models]'
 mkdir -p build
-python examples/globins.py --fasta build/globins4.sto > build/globins.faa
+python benchmarks/globins.py --fasta build/globins4.sto > build/globins.faa
 python -m sumauma.models build/globins.faa build/globins.sma --model esm2-8m --batch-size 4
 ```
 
@@ -68,11 +68,11 @@ Greedy decoding selects the highest-scoring allowed token at each step. Only the
 
 ## Predicted structural profiles
 
-For a CPU comparison use the same verified FASTA for all models. The [globin example](../examples/globins.py) reports residue pair precision and recall against the same reference for each method. Its optional local comparisons report how much of the full vector path survives quantisation or a restricted search. Generate features once and measure inference separately from reuse.
+For a CPU comparison use the same verified FASTA for all models. The [globin example](../benchmarks/globins.py) reports residue pair precision and recall against the same reference for each method. Its optional local comparisons report how much of the full vector path survives quantisation or a restricted search. Generate features once and measure inference separately from reuse.
 
 ```sh
-python examples/globins.py build/globins4.sto --store build/globins.sma --quantised --fft
-python examples/globins.py build/globins4.sto --store build/prost.sma
+python benchmarks/globins.py build/globins4.sto --store build/globins.sma --quantised --fft
+python benchmarks/globins.py build/globins4.sto --store build/prost.sma
 ```
 
 If you already have Foldseek weights, generate paired FASTAs directly. This path requires the external executable, without PyTorch or Hugging Face at runtime. For missing weights inspect the [installed catalogue and download instructions](store.md#downloading-databases) first. Resources named `ProstT5` and `ModernProst` depend on the installed version and build options. Check their separate terms. For example, the following commands assume the downloaded ModernProst directory is `build/modern-weights/db`.
@@ -80,7 +80,7 @@ If you already have Foldseek weights, generate paired FASTAs directly. This path
 ```sh
 python -m sumauma.io tracks build/globins.faa build/modern \
   --model ModernProst --weights build/modern-weights/db
-python examples/globins.py build/globins4.sto \
+python benchmarks/globins.py build/globins4.sto \
   --tracks build/modern/tracks_aa.fa build/modern/tracks_3di.fa
 ```
 
@@ -90,12 +90,12 @@ The [Foldseek interface for ModernProst](https://github.com/steineggerlab/foldse
 
 ## Raman registration
 
-The [Raman example](../examples/raman.py) uses real point spectra and a hyperspectral image from [Photothermal Spectroscopy Corp., PTIR5 reference data](https://github.com/photothermal/ptir5-reference-data/tree/44107e03c785c5e7f22e56ed3981fac0d9a625ec/real-world), released under [CC0 1.0](https://github.com/photothermal/ptir5-reference-data/blob/44107e03c785c5e7f22e56ed3981fac0d9a625ec/LICENSE). Run either acquisition independently. The point file is 206,624 bytes and the image file is 33,507,192 bytes. The example checks the pinned size and SHA-256 before opening either HDF5 file. Omit `--download` to work offline.
+The [Raman example](../benchmarks/raman.py) uses real point spectra and a hyperspectral image from [Photothermal Spectroscopy Corp., PTIR5 reference data](https://github.com/photothermal/ptir5-reference-data/tree/44107e03c785c5e7f22e56ed3981fac0d9a625ec/real-world), released under [CC0 1.0](https://github.com/photothermal/ptir5-reference-data/blob/44107e03c785c5e7f22e56ed3981fac0d9a625ec/LICENSE). Run either acquisition independently. The point file is 206,624 bytes and the image file is 33,507,192 bytes. The example checks the pinned size and SHA-256 before opening either HDF5 file. Omit `--download` to work offline.
 
 ```sh
 python -m pip install '.[raman]'
-python examples/raman.py build --download
-python examples/raman.py build --download --image --save build/raman.npz
+python benchmarks/raman.py build --download
+python benchmarks/raman.py build --download --image --save build/raman.npz
 ```
 
 The measurements below used NumPy 2.3.5 and h5py 3.16.0 with one BLAS thread. The selected Raman channel has an instrument-supplied uniform shift grid with step 1.926854 cm⁻¹. The reader checks units, spacing and common origin and retains 104 bins from 900 to 1100 cm⁻¹. It excludes the optical and infrared measurements. It removes a linear baseline joining the means of the outer five channels at each end. The twelve point acquisitions use the first timestamp as reference. Each pixel in the 51 × 51 Raman image uses the central pixel as reference. Spatial positions remain separate.

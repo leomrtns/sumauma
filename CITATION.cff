@@ -1,9 +1,8 @@
 cff-version: 1.2.0
-message: "please cite sumauma as below, with the version you used."
+message: "Please cite Sumaúma with the version and, for development snapshots, the commit you used."
 type: software
-title: "sumauma: evolutionary genomics signal processing using learned representations"
-version: 0.4.0
-date-released: 2026-12-30
+title: "Sumaúma: evolutionary genomics signal processing using learned representations"
+version: 0.5.0
 authors:
   - family-names: de Oliveira Martins
     given-names: Leonardo

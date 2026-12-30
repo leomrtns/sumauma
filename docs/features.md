@@ -2,7 +2,7 @@
 
 Full local alignment of two vector sequences evaluates every pair of positions. For long sequences, use the fast Fourier transform (FFT) to find promising offsets and restrict the search to those regions. Alternatively, convert each vector into a discrete state and align the states. For many sequences, shared short words can first identify a smaller set of pairs to examine.
 
-These are independent experiments. The unrestricted [pairwise engine](alignment.md) remains available as a control. The [globin example](alignment.md#local-comparisons) compares paths on real sequences. The [benchmark](../examples/benchmark.py) with `--features` measures time and path retention on synthetic data with known insertions.
+These are independent experiments. The unrestricted [pairwise engine](alignment.md) remains available as a control. The [globin example](alignment.md#local-comparisons) compares paths on real sequences. The [benchmark](../benchmarks/benchmark.py) with `--features` measures time and path retention on synthetic data with known insertions.
 
 ## Find offsets
 

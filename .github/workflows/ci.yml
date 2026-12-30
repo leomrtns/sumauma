@@ -6,6 +6,22 @@ permissions:
   contents: read
 
 jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cffconvert
+      - run: python cmake/release.py --check
+      - run: cffconvert --validate
+      - run: python tests/test_benchmark_data.py
+      - name: Check release tag
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: python cmake/release.py --check --tag "$RELEASE_TAG"
   native:
     strategy:
       fail-fast: false

@@ -1,6 +1,6 @@
 """Benchmark simulation against analytical limits and an external INDELible.
 
-Run PYTHONPATH=build/python python examples/simulator.py build/sim-check
+Run PYTHONPATH=build/python python benchmarks/simulator.py build/sim-check
   --indelible /absolute/path/to/indelible --replicates 300
 The output directory must be new. External source/build instructions and the
 model definitions are in docs/simulation.md. No third-party code is bundled.
@@ -16,6 +16,7 @@ from time import perf_counter, process_time
 import platform
 
 from sumauma.simulation import StateModel, LengthModel, simulate
+from datasets import fingerprint
 
 
 
@@ -140,7 +141,7 @@ def run(args):
            ('wag-blocks','wag',(.2,.35),.08,.10,LengthModel.geometric(3,20))]
     report=dict(python=platform.python_version(),platform=platform.platform(),replicates=args.replicates,
                 root_length=args.length,seed=args.seed,reference_revision=args.reference_revision,
-                external_sha256=sha256(binary.read_bytes()).hexdigest() if binary else None,
+                external_sha256=fingerprint(binary)['sha256'] if binary else None,
                 cases={},interpretation='Independent-replicate means and descriptive CDF distances. '
                 'Local wall excludes file output; external wall includes reference file output. '
                 '4.5 combined SE is a diagnostic threshold, not proof of equivalence.')

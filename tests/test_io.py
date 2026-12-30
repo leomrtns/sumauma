@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import runpy
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -139,8 +140,9 @@ class RamanIO(unittest.TestCase):
             import numpy as np
         except ImportError:
             self.skipTest("optional Raman dependencies unavailable")
-        script = Path(__file__).resolve().parents[1] / "examples" / "raman.py"
-        example = runpy.run_path(str(script))
+        script = Path(__file__).resolve().parents[1] / "benchmarks" / "raman.py"
+        with patch.object(sys, "path", [str(script.parent), *sys.path]):
+            example = runpy.run_path(str(script))
         ref = np.zeros(100)
         ref[30:33] = [1, 2, 1]
         for shift in (-3, 0, 4):
@@ -148,7 +150,7 @@ class RamanIO(unittest.TestCase):
             self.assertEqual(lag, shift)
             self.assertAlmostEqual(score, 1)
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / example["POINTS"][0]
+            path = Path(folder) / example["catalogue"]()["raman-points"]["filename"]
             with h5py.File(path, "w") as f:
                 groups = f.create_group("MEASUREMENTS")
                 for i in range(12):
@@ -163,7 +165,7 @@ class RamanIO(unittest.TestCase):
                 f["MEASUREMENTS/0"].attrs["XIncrement"] = 3.0
             with self.assertRaisesRegex(ValueError, "inconsistent"):
                 example["acquire"](path, False)
-            with self.assertRaisesRegex(ValueError, "unexpected data"):
+            with self.assertRaisesRegex(ValueError, "unexpected bytes"):
                 example["dataset"](Path(folder), False, False)
 
 

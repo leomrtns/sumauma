@@ -1,6 +1,6 @@
 """Compare independent pairs and multiple alignments with a globin reference.
 
-Run PYTHONPATH=build/python python examples/globins.py from the repository root.
+Run PYTHONPATH=build/python python benchmarks/globins.py from the repository root.
 Pass a file name such as build/globins4.sto to save the verified reference on
 first use or to use an existing copy offline. Add --fasta to prepare the
 four unaligned sequences for the native sumauma score command. Supply
@@ -20,31 +20,18 @@ were chosen for illustration, so a ranking would be unwarranted.
 """
 
 import argparse
-from hashlib import sha256
 from itertools import combinations
 import math
 from pathlib import Path
 import sys
-from urllib.request import urlopen
+from datasets import fetch
 
-REVISION = "9acd8b6758a0ca5d21db6d167e0277484341929b"
-URL = f"https://raw.githubusercontent.com/EddyRivasLab/hmmer/{REVISION}/tutorial/globins4.sto"
-SHA256 = "8ebe534e622a992224c48f7c166accdf68a0aabfaed26c915932d56434656a85"
 
 
 def reference(path):
     """Join the interleaved Stockholm blocks of the pinned tutorial file."""
-    local = path is not None and path.exists()
-    if local:
-        data = path.read_bytes()
-    else:
-        with urlopen(URL, timeout=30) as source:
-            data = source.read()
-    if sha256(data).hexdigest() != SHA256:
-        raise ValueError("expected the unmodified HMMER globins4.sto file")
-    if path is not None and not local:
-        with path.open("xb") as cache:
-            cache.write(data)
+    path = Path('external/globins4.sto') if path is None else Path(path)
+    data = fetch('globins', path).read_bytes()
     rows = {}
     for line in data.decode("ascii").splitlines():
         if line and not line.startswith(("#", "//")):

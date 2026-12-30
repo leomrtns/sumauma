@@ -24,15 +24,15 @@ In this small example, residue identity aligns `MT` as `M-T` against `MKT`. Stru
 
 ## Compare a family
 
-The [globin example](examples/globins.py) downloads four sequences from a published structural alignment, verifies the file and caches it locally. Compare the first sequence with the other three under the LG model at 0.5 expected substitutions per residue.
+The [globin example](benchmarks/globins.py) downloads four sequences from a published structural alignment, verifies the file and caches it locally. Compare the first sequence with the other three under the LG model at 0.5 expected substitutions per residue.
 
 ```sh
-python3 examples/globins.py --fasta build/globins4.sto > build/globins.faa
+python3 benchmarks/globins.py --fasta external/globins4.sto > build/globins.faa
 build/sumauma score --model lg --distance 0.5 build/globins.faa
 build/sumauma greedy build/globins.faa > build/aligned.faa 2> build/tree.nwk
 ```
 
-With the Python package installed, run `python3 examples/globins.py build/globins4.sto` to evaluate all six pairs. The [worked example](docs/alignment.md#globin-example) also accepts precomputed embeddings and checks whether residue correspondences agree through a third sequence.
+With the Python package installed, run `python3 benchmarks/globins.py external/globins4.sto` to evaluate all six pairs. The [worked example](docs/alignment.md#globin-example) also accepts precomputed embeddings and checks whether residue correspondences agree through a third sequence.
 
 ## Work with residue embeddings
 
@@ -43,7 +43,7 @@ python3 -m pip install '.[models]'
 python3 -m sumauma.models build/globins.faa build/globins.sma --model esm2-8m
 build/sumauma peaks build/globins.sma HBB_HUMAN HBA_HUMAN
 build/sumauma greedy --store build/globins.sma > build/vector-aligned.faa 2> build/vector-tree.nwk
-python3 examples/globins.py build/globins4.sto --store build/globins.sma --fft --quantised
+python3 benchmarks/globins.py external/globins4.sto --store build/globins.sma --fft --quantised
 ```
 
 The example compares [FFT-selected bands and discrete codes](docs/features.md) with full local alignment. It reports how many aligned pairs each approximation retains. Both can miss correspondences. Use the unrestricted engine to verify conclusions.
@@ -55,9 +55,9 @@ The example compares [FFT-selected bands and discrete codes](docs/features.md) w
 [Probabilistic inference](docs/inference.md) supplies pair-HMM correspondence probabilities, reuses Curupixá protein transitions at a given branch length and prepares small Gaussian inverse models. The [Raman example](docs/models.md#raman-registration) downloads checksum-verified CC0 spectra and a spatial image on request.
 
 ```sh
-PYTHONPATH=build/python python3 examples/profiles.py --globins build/globins4.sto --simulations 3
+PYTHONPATH=build/python python3 benchmarks/profiles.py --globins external/globins4.sto --simulations 3
 python3 -m pip install '.[raman]'
-PYTHONPATH=build/python python3 examples/raman.py build/raman --download
+PYTHONPATH=build/python python3 benchmarks/raman.py external/raman --download
 ```
 
 An experimental [sequence simulator](docs/simulation.md) uses supplied branch lengths, continuous-time substitutions and block indels. It preserves ancestral sequences, generating alignments and event histories, with a separate missing-data mask. Finite-state configurations were compared with INDELible across 12,000 families.
@@ -69,7 +69,38 @@ An experimental [sequence simulator](docs/simulation.md) uses supplied branch le
 - The [FASTA command](docs/alignment.md#command-line) adds `curupixa::phylogenetics` for sequence input.
 - The [Python package](docs/alignment.md#python) builds the C library and a CPython extension with `python -m pip install .`.
 
-See the [manual](docs/README.md) for offline builds, installation and worked examples, and the [benchmark](examples/benchmark.py) for reproducible timings. Distributed under the [MIT licence](LICENSE).
+See the [manual](docs/README.md) for offline builds, installation and worked examples, and the [benchmark](benchmarks/benchmark.py) for reproducible timings. Distributed under the [MIT licence](LICENSE).
+
+## Repository map
+
+Start with the [manual](docs/README.md) for installation and APIs, or [benchmarks and data provenance](docs/data.md) to reproduce an evaluation.
+
+| Path | Responsibility |
+| --- | --- |
+| `include/sumauma/` | Public C interfaces and calling contracts |
+| `src/` | Native library implementations, private helpers and CLI |
+| `python/sumauma/` | Python interfaces, native bindings and experimental methods |
+| `examples/` | Installed C API demonstration, its CMake consumer and tiny paired FASTA fixtures |
+| `tests/` | Automated correctness, validation and integration checks |
+| `benchmarks/` | Reproducible evaluations, shared input catalogue, downloader and run recorder |
+| `docs/` | Shallow manual, benchmark interpretation, roadmap and research logbook |
+| `assets/` | Logo and documentation backgrounds, attributed below |
+| `cmake/` | Installed-package configuration and release-metadata helper |
+| `.github/` | Build, packaging and citation-validation workflows |
+| `CMakeLists.txt` | Native build, dependencies, tests and authoritative software version |
+| `pyproject.toml` | Python packaging and optional dependencies; version is read from CMake |
+| `CITATION.cff` | Machine-readable software citation |
+| `LICENSE` | MIT terms for this project's code |
+| `AGENTS.md` | User-maintained instructions for coding agents |
+| `README.md`, `.gitignore` | Repository entry point and exclusions for local artefacts |
+| `build*/`, `dist/`, `.venv/` | Ignored builds, distributions and local Python environment |
+| `external/`, `generated/` | Ignored downloaded inputs and generated evaluation outputs |
+
+Use [the workflow index](docs/data.md#find-a-workflow) to choose an evaluation. The catalogue records input provenance, while a run report records the specific execution. Benchmark location does not imply that an experimental method has production-scale validation.
+
+## Citation and version
+
+Use [CITATION.cff](CITATION.cff) and include the software version and development commit you used. CMake is the single editable version source. Python packaging reads it automatically, and `python3 cmake/release.py --write` synchronises the citation. The [release instructions](docs/README.md#version-and-citation-metadata) explain dates and consistency checks. Historical benchmark versions and independent file-format versions are preserved.
 
 ## Artwork
 

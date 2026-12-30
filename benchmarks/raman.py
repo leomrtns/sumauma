@@ -1,6 +1,6 @@
 """Register real Raman spectra and test a simulated inverse problem.
 
-Install '.[raman]' and run python examples/raman.py build --download.
+Install '.[raman]' and run python benchmarks/raman.py build --download.
 Add --image to use a 33.5 MB hyperspectral image, --save FILE.npz to keep
 per-pixel diagnostics. Subsequent runs can omit --download.
 
@@ -11,9 +11,8 @@ noise level is a calibration standard.
 """
 
 import argparse
-from hashlib import sha256
 from pathlib import Path
-from urllib.request import urlopen
+from datasets import catalogue, fetch
 
 import h5py
 import numpy as np
@@ -22,28 +21,11 @@ from sumauma import posterior_linear_gaussian
 from sumauma.inference import LearnedGaussianInverse, cross_correlate
 
 
-REVISION = "44107e03c785c5e7f22e56ed3981fac0d9a625ec"
-ROOT = f"https://raw.githubusercontent.com/photothermal/ptir5-reference-data/{REVISION}/real-world"
-POINTS = ("raman-spectra.ptir", 206624, "35ecc0d68315e3212dd8b9ab6e238cb9fa47f9b20469ab9b3a7cd2cda6ad9dfe")
-IMAGE = ("optir-raman-hyperspectral.ptir", 33507192, "4345e9affb49eb2727591bfef64c3909c547c7bc6cde7f9d29619b7e7630bd6c")
-
-
 def dataset(folder, image, download):
-    """Verify cached bytes before opening HDF5. Download only on explicit request."""
-    name, size, digest = IMAGE if image else POINTS
-    path = folder / name
-    local = path.exists()
-    if not local and not download:
-        raise ValueError(f"{path} missing, pass --download to fetch {size} bytes")
-    with path.open("rb") if local else urlopen(f"{ROOT}/{name}", timeout=90) as stream:
-        data = stream.read(size + 1)
-    if len(data) != size or sha256(data).hexdigest() != digest:
-        raise ValueError(f"unexpected data for {name}")
-    if not local:
-        folder.mkdir(parents=True, exist_ok=True)
-        with path.open("xb") as output:
-            output.write(data)
-    return path
+    """Verify a catalogue entry before opening HDF5; downloads are opt-in."""
+    identifier = 'raman-image' if image else 'raman-points'
+    entry = catalogue()[identifier]
+    return fetch(identifier, folder / entry['filename'], download=download)
 
 
 def acquire(path, image):

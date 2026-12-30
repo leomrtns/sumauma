@@ -64,7 +64,7 @@ The Python engine is intended for small reference experiments. It stores full hi
 
 ## External validation and timing
 
-The [benchmark](../examples/simulator.py) optionally compares matching configurations against INDELible. It records model matrices, parameters, replicate seeds, reference revision, executable checksum, control-file checksums, wall time and local CPU time in `results.json`. It leaves the external controls, length laws and outputs in the selected directory. The reference remains an optional external dependency. No INDELible source, binary or dataset is included in Sumaúma.
+The [benchmark](../benchmarks/simulator.py) optionally compares matching configurations against INDELible. It records model matrices, parameters, replicate seeds, reference revision, executable checksum, control-file checksums, wall time and local CPU time in `results.json`. It leaves the external controls, length laws and outputs in the selected directory. The reference remains an optional external dependency. No INDELible source, binary or dataset is included in Sumaúma.
 
 To reproduce the tested reference build outside this repository, use a C++ compiler and Git. The pinned fork identifies the reference source used, without implying that later forks or releases are equivalent.
 
@@ -78,11 +78,11 @@ c++ -O3 -DNDEBUG -std=c++11 \
   /tmp/indelible-reference/src/paml.cpp \
   /tmp/indelible-reference/src/randoms.cpp \
   -o /tmp/indelible-reference/indelible-o3
-PYTHONPATH=build/python python3 examples/simulator.py build/simulator-main \
+PYTHONPATH=build/python python3 benchmarks/simulator.py build/simulator-main \
   --indelible /tmp/indelible-reference/indelible-o3 \
   --reference-revision 658b700f4abcdae129ec305f35617f6af7343702 \
   --replicates 1000 --length 200 --seed 23091
-PYTHONPATH=build/python python3 examples/simulator.py build/simulator-short \
+PYTHONPATH=build/python python3 benchmarks/simulator.py build/simulator-short \
   --indelible /tmp/indelible-reference/indelible-o3 \
   --reference-revision 658b700f4abcdae129ec305f35617f6af7343702 \
   --replicates 1000 --length 20 --seed 90183
