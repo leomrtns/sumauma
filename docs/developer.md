@@ -119,3 +119,6 @@ Explore reduced-rank covariance models, Brownian motion and Ornstein–Uhlenbeck
 ### Longer sequences
 
 Representations tied to intervals may eventually support genomic models, strands, reverse complements, variable token lengths and synteny. Resolve protein use cases first. The current API assumes one row per residue.
+
+### general algorithms to explore
+k-mer/syncmer/minimisers, genomics embedding, with a view towards evolutionary modelling. 
