@@ -5,7 +5,7 @@
 Sumaúma provides evolutionary genomics signal processing using learned representations. 
 The name comes from the Brazilian Amazon rainforest tree Sumaúma (*Ceiba pentandra*).
 
-This is still a prototype based on discrete-indexed signal of finite-state or continuous models.
+This is still a prototype, based on discrete-indexed finite-state and continuous biological signals across time.
 It aligns biological sequences and ordered vectors, including structural alphabets, compact contextual features and residue embeddings. Ordinary analysis runs on a CPU. Use the same C engine to compare amino acids, 3Di structural states and learned representations. Python can pass numerical arrays directly. Precomputed inputs need no model runtime or external aligner.
 
 An experimental [greedy multiple alignment](docs/greedy.md) builds a rooted merge tree while aligning a family. Each new parent is compared with all surviving profiles. The method can retain differently sized ancestral profiles and propagates gaps back to the leaves. The tree records merge order, without estimates of branch lengths or biological rooting.
